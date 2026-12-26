@@ -25,6 +25,24 @@ export class AuthService {
  }
  async session(token:string|undefined):Promise<Session>{const actor=await this.authenticate(token);return {actorId:actor.id,displayName:'Platforma administratori',csrfToken:digest('csrf:'+token!),environment:actor.environment};}
  async revoke(token:string|undefined){await this.authenticate(token);await this.store.database.db.execute(sql`UPDATE analytics_sessions SET revoked_at=now() WHERE token_hash=${digest(token!)}`);}
+ async loginWithPassword(origin:string|undefined,email:string,password:string){
+  this.requireOrigin(origin);
+  if(this.options.environment==='synthetic')throw new AccessError('FOUNDER_REQUIRED',403);
+  if(!this.options.founderId||!this.options.sourceUrl)throw new AccessError('AUTH_NOT_CONFIGURED',503);
+  let payload:unknown;
+  try{
+   const response=await fetch(new URL('auth/login',this.options.sourceUrl.replace(/\/?$/,'/')),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password}),signal:AbortSignal.timeout(5000),redirect:'error'});
+   if(response.status===401||response.status===403)throw new AccessError('FOUNDER_REQUIRED',403);
+   if(response.status===429)throw new AccessError('RATE_LIMITED',429);
+   if(!response.ok)throw new AccessError('AUTH_PROVIDER_UNAVAILABLE',503);
+   payload=await response.json();
+  }catch(error){if(error instanceof AccessError)throw error;throw new AccessError('AUTH_PROVIDER_UNAVAILABLE',503);}
+  const body=payload&&typeof payload==='object'?payload as Record<string,unknown>:undefined;
+  const data=body&&body.data&&typeof body.data==='object'?body.data as Record<string,unknown>:body;
+  const user=data&&data.user&&typeof data.user==='object'?data.user as Record<string,unknown>:undefined;
+  if(!user||user.id!==this.options.founderId||user.role!=='dev')throw new AccessError('FOUNDER_REQUIRED',403);
+  return this.create(this.options.founderId);
+ }
  async beginHandoff(){
   if(!this.configured)throw new AccessError('AUTH_NOT_CONFIGURED',503);
   const state=Buffer.from(randomBytes(32)).toString('hex'),nonce=Buffer.from(randomBytes(32)).toString('hex');

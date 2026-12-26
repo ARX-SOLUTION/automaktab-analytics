@@ -33,3 +33,18 @@ test('real SSO HTTP handoff binds founder, audience and browser state and consum
   await expect(real.exchange({exchangeCode:'b'.repeat(43),state:denied.state},denied.state)).rejects.toThrow('FOUNDER_REQUIRED');expect(calls).toBe(2);
  }finally{await new Promise<void>((resolve,reject)=>provider.close(error=>error?reject(error):resolve()));}
 });
+
+test('password login accepts only the founder dev account and does not keep the backend token',async()=>{
+ const founder=randomUUID(),origin='https://analytics.example.test';let calls=0,mode:'founder'|'other'|'denied'='founder';
+ const provider=createServer((request,response)=>{calls++;expect(request.url).toBe('/auth/login');let body='';request.on('data',chunk=>{body+=chunk;});request.on('end',()=>{const input=JSON.parse(body) as {email:string;password:string};expect(input.email).toBe('founder@example.test');expect(input.password).toBe('correct-password');response.setHeader('Content-Type','application/json');if(mode==='denied'){response.statusCode=401;response.end(JSON.stringify({message:'Invalid credentials'}));return;}response.statusCode=201;response.end(JSON.stringify({success:true,data:{token:'backend-token-must-not-be-stored',user:{id:mode==='other'?randomUUID():founder,role:mode==='other'?'owner':'dev'}}}));});});
+ await new Promise<void>(resolve=>provider.listen(0,'127.0.0.1',resolve));const address=provider.address();if(!address||typeof address==='string')throw new Error('SYNTHETIC_PROVIDER_UNAVAILABLE');
+ const config=loadConfig({APP_ENV:'development',DATABASE_URL:'postgresql://fixture:fixture-password-only@db.example.invalid/analytics',PUBLIC_ORIGIN:origin,FOUNDER_ID:founder,CRM_SOURCE_URL:`http://127.0.0.1:${address.port}/`,CRM_AUTHORIZE_URL:'https://admin.example.test/analytics/sso/authorize',CRM_SOURCE_SERVICE_TOKEN:'synthetic-sso-provider-token-only',SSO_AUDIENCE:origin,INGEST_TOKEN:'synthetic-ingest-fixture-token-only',PUBLIC_INGEST_ORIGINS:'https://marketing.example.test'});
+ const real=new AuthService(store,{...config,origin:config.publicOrigin});
+ try{
+  await expect(real.loginWithPassword('https://evil.example.test','founder@example.test','correct-password')).rejects.toThrow('CSRF_FAILED');expect(calls).toBe(0);
+  const accepted=await real.loginWithPassword(origin,'founder@example.test','correct-password');expect(await real.authenticate(accepted.token)).toEqual({id:founder,environment:'development'});expect(accepted.session.actorId).toBe(founder);expect(JSON.stringify(accepted.session)).not.toContain('backend-token-must-not-be-stored');
+  mode='other';await expect(real.loginWithPassword(origin,'founder@example.test','correct-password')).rejects.toThrow('FOUNDER_REQUIRED');
+  mode='denied';await expect(real.loginWithPassword(origin,'founder@example.test','correct-password')).rejects.toThrow('FOUNDER_REQUIRED');
+  expect(calls).toBe(3);
+ }finally{await new Promise<void>((resolve,reject)=>provider.close(error=>error?reject(error):resolve()));}
+});

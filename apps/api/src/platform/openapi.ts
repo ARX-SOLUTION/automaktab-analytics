@@ -15,7 +15,7 @@ export function buildOpenApi(controllers:ControllerType[]){
    if(route===undefined||method===undefined)continue;
    for(const prefix of Array.isArray(prefixes)?prefixes:[prefixes])for(const item of Array.isArray(route)?route:[route]){
     const path=('/'+prefix+'/'+item).replace(/\/+/g,'/').replace(/\/$/,'').replace(/:([a-zA-Z][a-zA-Z0-9_]*)/g,'{$1}'),verb=RequestMethod[method].toLowerCase();
-    const publicRoute=path.startsWith('/health/')||path.startsWith('/collect/')||path.startsWith('/internal/')||['/api/v1/auth/config','/api/v1/auth/session','/api/v1/auth/demo-session'].includes(path)&&verb==='post'||path==='/api/v1/auth/config';
+    const publicRoute=path.startsWith('/health/')||path.startsWith('/collect/')||path.startsWith('/internal/')||['/api/v1/auth/config','/api/v1/auth/session','/api/v1/auth/demo-session','/api/v1/auth/password'].includes(path)&&verb==='post'||path==='/api/v1/auth/config';
     const parameters:Row[]=[...path.matchAll(/\{([^}]+)\}/g)].map(match=>({in:'path',name:match[1],required:true,schema:openApiSchemas.Identifier}));
     if(verb==='get'&&path.startsWith('/api/v1/')&&!path.startsWith('/api/v1/auth/')&&!path.endsWith('/openapi.json'))for(const [key,schema]of Object.entries((openApiSchemas.QueryScope!.properties as Row)))parameters.push({in:'query',name:key,required:false,schema});
     const input=verb==='post'?openApiInput(path):undefined;if(verb==='post'&&!input)throw new Error('OPENAPI_CONTRACT_MISSING');
