@@ -18,6 +18,12 @@ export class AuthController {
   response.json(envelope(data));
  }
  @Post('demo-session') @HttpCode(200) async demo(@Req() request:HttpRequest,@Res() response:HttpResponse){const result=await this.auth.createDemoSession(header(request,'origin'));this.setSession(response,result.token);response.json(envelope(result.session));}
+ @Post('password') @HttpCode(200) async password(@Body() body:unknown,@Req() request:HttpRequest,@Res() response:HttpResponse){
+  const input=object(body);exactKeys(input,['email','password']);
+  if(typeof input.email!=='string'||!input.email.length||input.email.length>254||!input.email.includes('@')||typeof input.password!=='string'||!input.password.length||input.password.length>128)throw new Error('INVALID_REQUEST');
+  const result=await this.auth.loginWithPassword(header(request,'origin'),input.email,input.password);
+  this.setSession(response,result.token);response.json(envelope(result.session));
+ }
  @Get('session') async session(@Req() request:HttpRequest){return envelope(await this.auth.session(cookie(request,'analytics_session')));}
  @Post('session') async exchange(@Body() body:unknown,@Req() request:HttpRequest,@Res() response:HttpResponse){
   if(header(request,'origin')!==this.auth.options.origin)throw new AccessError('CSRF_FAILED',403);

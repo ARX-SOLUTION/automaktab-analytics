@@ -36,6 +36,7 @@ export function openApiInput(path:string):Schema|undefined{
  if(path==='/internal/v1/subject-aliases')return object({source:id,environment,companyId:id,subjectId:id,canonicalId:id,effectiveAt:time,proofId:id});
  if(path==='/internal/v1/subject-aliases/revoke')return object({source:id,environment,companyId:id,proofId:id,revokedAt:time});
  if(path==='/api/v1/auth/session')return object({exchangeCode:id,state:id});
+ if(path==='/api/v1/auth/password')return object({email:string(254),password:string(128)});
  if(path==='/api/v1/auth/demo-session'||/^\/api\/v1\/commands\/\{id\}\/acknowledgments$/.test(path))return object({});
  if(path==='/api/v1/system/source-sync')return object({activate:{type:'boolean',default:false}},[]);
  if(path==='/api/v1/funnels')return funnel;
