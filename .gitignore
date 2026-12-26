@@ -9,3 +9,6 @@ apps/api/dist/
 packages/contracts/dist/
 apps/api/drizzle/generated-review/
 apps/worker/dist/
+
+# Tracker build output (copied to apps/web/dist/tracker/v1.js)
+packages/tracker/dist/

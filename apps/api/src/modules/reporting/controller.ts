@@ -16,14 +16,16 @@ export class ReportingController {
  private readonly streams=new Map<string,number>();
  constructor(@Inject(AuthService)private readonly auth:AuthService,@Inject(SchoolService)private readonly schools:SchoolService,@Inject(ReportingService)private readonly reports:ReportingService,@Inject(ProductStore)private readonly store:ProductStore,@Inject(SOURCE_SYNC)private readonly sourceSync:SourceSync){}
  private actor(request:HttpRequest,mutation=false){return this.auth.authenticate(cookie(request,'analytics_session'),mutation?{origin:header(request,'origin'),csrf:header(request,'x-csrf-token')}:undefined);}
- private scope(query:unknown,actor:Actor):QueryScope{
+ private scope(query:unknown,actor:Actor):QueryScope&{granularity:'day'|'hour'}{
   const value=object(query),parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tashkent',year:'numeric',month:'2-digit'}).formatToParts(new Date()),year=Number(parts.find(part=>part.type==='year')!.value),month=Number(parts.find(part=>part.type==='month')!.value);
-  const scope=parseQueryScope({...Object.fromEntries(Object.entries(value).filter(([key])=>!['search','revision'].includes(key))),from:value.from??`${year}-${String(month).padStart(2,'0')}-01`,to:value.to??new Date(Date.UTC(year,month,1)).toISOString().slice(0,10),environment:value.environment??actor.environment});
-  if(scope.environment!==actor.environment)throw new AccessError('SCOPE_DENIED',403);if(scope.branchId&&!scope.companyId)throw new Error('INVALID_REQUEST');return scope;
+  const granularity=value.granularity===undefined?'day':value.granularity;if(granularity!=='day'&&granularity!=='hour')throw new Error('INVALID_REQUEST');
+  const scope=parseQueryScope({...Object.fromEntries(Object.entries(value).filter(([key])=>!['search','revision','granularity'].includes(key))),from:value.from??`${year}-${String(month).padStart(2,'0')}-01`,to:value.to??new Date(Date.UTC(year,month,1)).toISOString().slice(0,10),environment:value.environment??actor.environment});
+  if(scope.environment!==actor.environment)throw new AccessError('SCOPE_DENIED',403);if(scope.branchId&&!scope.companyId)throw new Error('INVALID_REQUEST');return {...scope,granularity:granularity as 'day'|'hour'};
  }
  private async wrap<T>(actor:Actor,data:T,scope?:QueryScope){return {data,meta:{requestId:randomUUID(),apiVersion:1,...await this.reports.quality(actor,scope)}};}
  private async checkedScope(query:unknown,actor:Actor,schoolId?:string){
-  const scope=this.scope(query,actor);if(schoolId&&scope.companyId&&scope.companyId!==schoolId)throw new AccessError('SCHOOL_SCOPE_MISMATCH',400);
+  const scope=this.scope(query,actor);
+  if(schoolId&&scope.companyId&&scope.companyId!==schoolId)throw new AccessError('SCHOOL_SCOPE_MISMATCH',400);
   if(scope.branchId){const [branch]=await this.store.query(this.store.database.db,sql`SELECT id FROM analytics_branches WHERE id=${scope.branchId} AND environment=${actor.environment} AND company_id=${schoolId??scope.companyId!}`);if(!branch)throw new AccessError('BRANCH_SCOPE_MISMATCH',400);}
   return scope;
  }
@@ -33,10 +35,10 @@ export class ReportingController {
   const contracts=await this.store.query(this.store.database.db,sql`SELECT c.company_id,r.data->>'planType' AS plan FROM billing_contracts c JOIN billing_contract_revisions r ON r.contract_id=c.id AND r.revision=c.current_revision WHERE c.environment=${actor.environment} AND r.data->>'status'='active' ORDER BY c.id`);
   return items.map(item=>({...item,outstandingMinor:String(rows.find(row=>row.company_id===item.id)?.outstanding??'0'),planType:contracts.find(row=>row.company_id===item.id)?.plan}));
  }
- @Get(['overview','schools','traffic/summary','traffic/sources','usage/summary','learning/summary','acquisition/funnel','journeys','funnels','system/data-status','audit','live/snapshot'])
+ @Get(['overview','schools','school-ranking','traffic/summary','traffic/sources','traffic/referrers','traffic/goals','usage/summary','learning/summary','acquisition/funnel','journeys','funnels','system/data-status','audit','live/snapshot'])
  async read(@Req()request:Request,@Query()query:unknown){
   const actor=await this.actor(request),scope=await this.checkedScope(query,actor),path=request.path.slice('/api/v1/'.length);let data:unknown;
-  const queries:Record<string,()=>Promise<unknown>>={'traffic/summary':()=>this.reports.traffic(actor,scope),'traffic/sources':()=>this.reports.sources(actor,scope),'usage/summary':()=>this.reports.usage(actor,scope),'learning/summary':()=>this.reports.learning(actor,scope),'acquisition/funnel':()=>this.reports.acquisition(actor,scope),journeys:()=>this.reports.journeys(actor,scope),funnels:()=>this.reports.funnels(actor),audit:()=>this.reports.audit(actor,scope),'live/snapshot':()=>this.reports.live(actor,scope)};
+  const queries:Record<string,()=>Promise<unknown>>={'traffic/summary':()=>this.reports.traffic(actor,scope),'traffic/sources':()=>this.reports.sources(actor,scope),'traffic/referrers':()=>this.reports.referrers(actor,scope),'traffic/goals':()=>this.reports.goals(actor,scope),'school-ranking':()=>this.reports.ranking(actor,scope),'usage/summary':()=>this.reports.usage(actor,scope),'learning/summary':()=>this.reports.learning(actor,scope),'acquisition/funnel':()=>this.reports.acquisition(actor,scope),journeys:()=>this.reports.journeys(actor,scope),funnels:()=>this.reports.funnels(actor),audit:()=>this.reports.audit(actor,scope),'live/snapshot':()=>this.reports.live(actor,scope)};
   if(queries[path])data=await queries[path]!();
   else if(path==='system/data-status'){const status=await this.schools.dataStatus(actor,this.page(query));data={...status,sources:status.sources.map(source=>({...source,intervals:undefined}))};}
   else {const page=await this.schools.list(actor,{...this.page(query),companyId:scope.companyId});const schools=await this.finance(actor,page.items);

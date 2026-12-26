@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef} from 'react';
+import {useQuery as useApiQuery} from '@tanstack/react-query';
+import {apiQueryKey} from './query.js';
 import type {ApiResult,ResponseMeta,Session} from '@automaktab/contracts';
 export type Meta=ResponseMeta;
 export type Envelope<T>=ApiResult<T>;
@@ -17,10 +19,11 @@ export async function request<T>(path:string,options:{method?:string;body?:unkno
  finally{clearTimeout(timeout);options.signal?.removeEventListener('abort',abort);}
 }
 export type QueryState<T>={key:string;loading:boolean;result?:Envelope<T>;error?:ApiError};
-export function useQuery<T>(path:string|null,onDenied?:()=>void,version=0):QueryState<T>&{reload:()=>void}{
- const [refresh,setRefresh]=useState(0);const [state,setState]=useState<QueryState<T>>({key:'',loading:false});const sequence=useRef(0);const denied=useRef(onDenied);denied.current=onDenied;
- useEffect(()=>{const token=++sequence.current;if(!path){setState({key:'',loading:false});return;}const controller=new AbortController();setState(previous=>previous.key===path?{...previous,loading:true,error:undefined}:{key:path,loading:true});
-  request<T>(path,{signal:controller.signal}).then(result=>{if(token===sequence.current&&!controller.signal.aborted)setState({key:path,loading:false,result});}).catch(error=>{if(controller.signal.aborted||token!==sequence.current)return;const apiError=error as ApiError;if(['SESSION_EXPIRED','FOUNDER_REQUIRED'].includes(apiError.code)){setState({key:path,loading:false,error:apiError});denied.current?.();return;}setState(previous=>({key:path,loading:false,...(previous.key===path?{result:previous.result}:{}),error:apiError}));});return()=>controller.abort();
- },[path,refresh,version]);
- return {...(state.key===path?state:{key:path??'',loading:Boolean(path)}),reload:()=>setRefresh(value=>value+1)};
+const deniedCodes=new Set(['SESSION_EXPIRED','FOUNDER_REQUIRED']);
+export function useQuery<T>(path:string|null,onDenied?:()=>void):QueryState<T>&{reload:()=>void}{
+ const denied=useRef(onDenied);denied.current=onDenied;
+ const query=useApiQuery<Envelope<T>,ApiError>({queryKey:apiQueryKey(path),queryFn:({signal})=>request<T>(path!,{signal}),enabled:path!==null});
+ const error=query.error??undefined;
+ useEffect(()=>{if(error&&deniedCodes.has(error.code))denied.current?.();},[error]);
+ return {key:path??'',loading:path!==null&&query.isFetching,result:query.data,error,reload:()=>{void query.refetch();}};
 }

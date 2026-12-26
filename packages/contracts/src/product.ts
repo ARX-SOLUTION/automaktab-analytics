@@ -14,7 +14,7 @@ export interface SchoolDetail extends School {branches:Branch[];branchesNextCurs
 export interface SchoolCredit {id:string;companyId:string;invoiceId:string;contractId:string;contractRevision:number;amountMinor:string;currency:'UZS';allocatedMinor:string;unallocatedMinor:string;reason:string;createdAt:string;allocations:Array<{invoiceId:string;amountMinor:string}>;}
 export interface Page<T> {items:T[];nextCursor?:string|null;}
 export interface Overview {metrics:Metric[];schools:School[];schoolsTotal?:number|null;schoolsNextCursor?:string|null;attention:Array<{id:string;type:string;message:string;companyId?:string}>;}
-export interface AnalyticsResult {metrics:Metric[];series:Array<{date:string;value:number|null}>;items:Array<Record<string,unknown>>;steps?:Array<{name:string;count:number|null;rate?:number|null}>;summary?:string;definitionVersion:string;}
+export interface AnalyticsResult {metrics:Metric[];series:Array<{date:string;value:number|null}>;items:Array<Record<string,unknown>>;steps?:Array<{name:string;count:number|null;rate?:number|null}>;summary?:string;definitionVersion:string;comparison?:{from:string;to:string;metrics:Metric[]};warnings?:string[];}
 export interface EventEnvelope {
  event_id:string;schema_version:1;name:string;occurred_at:string;source:string;environment:Environment;properties:Record<string,unknown>;
  anonymous_id?:string;session_id?:string;effective_at?:string;aggregate_type?:string;aggregate_id?:string;aggregate_version?:string;company_id?:string;
@@ -52,10 +52,11 @@ const trustedProperties:Record<string,readonly string[]>={
  'lead.created':['lead_id','anonymous_id','utm_source','utm_medium','utm_campaign','first_touch','last_touch'],
  'lead.school_linked':['lead_id','company_id'],
  'usage.action':['action','branch_id','actor_id','role'],
- 'learning.result':['branch_id','subject_id','outcome','score','practice']
+ 'learning.result':['branch_id','subject_id','outcome','score','practice'],
+ 'visit.school_linked':['anonymous_id','session_id']
 };
-const trustedKinds:Record<string,string>={'company.updated':'company','branch.updated':'branch','student.updated':'student','lead.created':'lead','lead.school_linked':'lead','usage.action':'usage','learning.result':'learning'};
-const trustedRequired:Record<string,string[]>={company:['name','slug','status','is_demo'],branch:['name','company_id','is_active'],student:['company_id','branch_id','status'],lead:['lead_id'],usage:['action','actor_id','role'],learning:['branch_id','subject_id','outcome','practice']};
+const trustedKinds:Record<string,string>={'company.updated':'company','branch.updated':'branch','student.updated':'student','lead.created':'lead','lead.school_linked':'lead','usage.action':'usage','learning.result':'learning','visit.school_linked':'visit'};
+const trustedRequired:Record<string,string[]>={company:['name','slug','status','is_demo'],branch:['name','company_id','is_active'],student:['company_id','branch_id','status'],lead:['lead_id'],usage:['action','actor_id','role'],learning:['branch_id','subject_id','outcome','practice'],visit:[]};
 export const eventAdmissionDefinitions={publicNames,publicProperties,trustedProperties,trustedKinds,trustedRequired} as const;
 function trustedFact(name:string,kind:unknown,properties:Record<string,unknown>){
  if(kind!==trustedKinds[name])throw new Error('INVALID_REQUEST');
@@ -68,6 +69,7 @@ function trustedFact(name:string,kind:unknown,properties:Record<string,unknown>)
  }
  if(trustedRequired[String(kind)]!.some(key=>properties[key]===undefined||properties[key]===null))throw new Error('INVALID_REQUEST');
  if(name==='lead.school_linked')identifier(properties.company_id);
+ if(name==='visit.school_linked'&&properties.anonymous_id===undefined&&properties.session_id===undefined)throw new Error('INVALID_REQUEST');
  if(name==='learning.result'&&!['passed','failed'].includes(String(properties.outcome)))throw new Error('INVALID_REQUEST');
  if(name==='usage.action'){identifier(properties.action);identifier(properties.role);}
 }
