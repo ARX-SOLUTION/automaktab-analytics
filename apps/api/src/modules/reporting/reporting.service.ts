@@ -5,6 +5,13 @@ import {ProductStore,type Actor} from '../../db/product-store.js';
 import {AccessError} from '../auth/session.js';
 import {evaluateFunnel,type FunnelDefinition} from './funnel.js';
 type Row=Record<string,unknown>;
+export type ReportScope=QueryScope&{granularity?:'day'|'hour'};
+const unattributed='PUBLIC_TRAFFIC_NOT_ATTRIBUTED_TO_SCHOOL';
+function shiftDays(day:string,days:number){return new Date(Date.parse(day+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);}
+function previousScope<T extends QueryScope>(scope:T):T{const length=Math.round((Date.parse(scope.to)-Date.parse(scope.from))/86400000);return {...scope,from:shiftDays(scope.from,-length),to:scope.from};}
+// School of a public visit: only when every trusted visit.school_linked for its anonymous/session id names the same school.
+const attributedCompany=sql`(SELECT CASE WHEN count(DISTINCT l.company_id)=1 THEN min(l.company_id) END FROM analytics_visit_links l WHERE l.environment=e.environment AND ((l.anonymous_id IS NOT NULL AND l.anonymous_id=e.anonymous_id) OR (l.session_id IS NOT NULL AND l.session_id=e.session_id)))`
+function bucket(scope:ReportScope){return scope.granularity==='hour'?sql`'YYYY-MM-DD"T"HH24:00'`:sql`'YYYY-MM-DD'`;}
 const version='observed-events-v1';
 function iso(value:unknown){return value instanceof Date?value.toISOString():String(value);}
 function metric(key:string,label:string,value:unknown,unit='count'){return {key,label,value:value===null?null:String(value),unit,definitionVersion:version};}
@@ -14,25 +21,28 @@ export class ReportingService {
  constructor(private readonly store:ProductStore,private readonly sourceQuality:(actor:Actor,scope?:{companyId?:string})=>Promise<Partial<ResponseMeta>>=async()=>({status:'partial',dataThrough:null,coverageFrom:null,warnings:['SOURCE_BARRIER_MISSING']}),private readonly trustedSource='crm'){}
  private conditions(actor:Actor,scope:QueryScope):SQL{
   if(actor.environment!==scope.environment)throw new AccessError('SCOPE_DENIED',403);
-  return sql`e.environment=${actor.environment} AND e.occurred_at>=(${scope.from}::date::timestamp AT TIME ZONE ${scope.timezone}) AND e.occurred_at<(${scope.to}::date::timestamp AT TIME ZONE ${scope.timezone}) ${scope.companyId?sql`AND e.company_id=${scope.companyId}`:sql``} ${scope.branchId?sql`AND e.branch_id=${scope.branchId}`:sql``} ${scope.surface?sql`AND coalesce(e.properties->>'surface',CASE WHEN e.name='usage.action' THEN 'tenant' WHEN e.name='learning.result' THEN CASE WHEN e.properties->>'practice'='true' THEN 'practice' ELSE 'learning' END WHEN e.name IN('lead.created','lead.school_linked') THEN 'marketing' END)=${scope.surface}`:sql``}`;
+  return sql`e.environment=${actor.environment} AND e.occurred_at>=(${scope.from}::date::timestamp AT TIME ZONE ${scope.timezone}) AND e.occurred_at<(${scope.to}::date::timestamp AT TIME ZONE ${scope.timezone}) ${scope.companyId?sql`AND coalesce(e.company_id,${attributedCompany})=ANY(ARRAY[${scope.companyId}])`:sql``} ${scope.branchId?sql`AND e.branch_id=${scope.branchId}`:sql``} ${scope.surface?sql`AND coalesce(e.properties->>'surface',CASE WHEN e.name='usage.action' THEN 'tenant' WHEN e.name='learning.result' THEN CASE WHEN e.properties->>'practice'='true' THEN 'practice' ELSE 'learning' END WHEN e.name IN('lead.created','lead.school_linked') THEN 'marketing' END)=${scope.surface}`:sql``}`;
  }
  async quality(actor:Actor,scope?:QueryScope):Promise<Partial<ResponseMeta>>{
   const quality=await this.sourceQuality(actor,scope);
   if(scope&&quality.coverageFrom){const [row]=await this.store.query(this.store.database.db,sql`SELECT (${scope.from}::date::timestamp AT TIME ZONE ${scope.timezone})<${quality.coverageFrom}::timestamptz AS incomplete`);if(row?.incomplete)return {...quality,status:'partial',warnings:[...new Set([...(quality.warnings??[]),'COVERAGE_UNKNOWN'])]};}
   return quality;
  }
- async traffic(actor:Actor,scope:QueryScope):Promise<AnalyticsResult>{
+ async traffic(actor:Actor,scope:ReportScope):Promise<AnalyticsResult>{
   const condition=this.conditions(actor,scope);
   const [row]=await this.store.query(this.store.database.db,sql`SELECT count(*)::text AS views,count(DISTINCT anonymous_id)::text AS visitors,count(DISTINCT session_id)::text AS sessions FROM analytics_events e WHERE ${condition} AND name='page.view'`);
-  const series=await this.store.query(this.store.database.db,sql`SELECT to_char(occurred_at AT TIME ZONE ${scope.timezone},'YYYY-MM-DD') AS date,count(*)::int AS value FROM analytics_events e WHERE ${condition} AND name='page.view' GROUP BY 1 ORDER BY 1`);
+  const series=await this.store.query(this.store.database.db,sql`SELECT to_char(occurred_at AT TIME ZONE ${scope.timezone},${bucket(scope)}) AS date,count(*)::int AS value FROM analytics_events e WHERE ${condition} AND name='page.view' GROUP BY 1 ORDER BY 1`);
   const pages=await this.store.query(this.store.database.db,sql`SELECT properties->>'path' AS page,count(*)::text AS count FROM analytics_events e WHERE ${condition} AND name='page.view' GROUP BY 1 ORDER BY count(*) DESC,page LIMIT 100`);
-  return {metrics:[metric('views','Kuzatilgan sahifa tashriflari',row?.views??'0'),metric('visitors','Identifikatorli tashrifchilar',row?.visitors??'0'),metric('sessions','Identifikatorli sessiyalar',row?.sessions??'0')],series:series as unknown as AnalyticsResult['series'],items:pages,definitionVersion:version};
+  const previous=previousScope(scope),previousCondition=this.conditions(actor,previous);
+  const [before]=await this.store.query(this.store.database.db,sql`SELECT count(*)::text AS views,count(DISTINCT anonymous_id)::text AS visitors,count(DISTINCT session_id)::text AS sessions FROM analytics_events e WHERE ${previousCondition} AND name='page.view'`);
+  return {metrics:[metric('views','Kuzatilgan sahifa tashriflari',row?.views??'0'),metric('visitors','Identifikatorli tashrifchilar',row?.visitors??'0'),metric('sessions','Identifikatorli sessiyalar',row?.sessions??'0')],series:series as unknown as AnalyticsResult['series'],items:pages,comparison:{from:previous.from,to:previous.to,metrics:[metric('views','Kuzatilgan sahifa tashriflari',before?.views??'0'),metric('visitors','Identifikatorli tashrifchilar',before?.visitors??'0'),metric('sessions','Identifikatorli sessiyalar',before?.sessions??'0')]},...await this.attributionWarning(actor,scope),definitionVersion:version};
  }
  async sources(actor:Actor,scope:QueryScope){return {items:await this.store.query(this.store.database.db,sql`SELECT coalesce(properties->>'utm_source','direct') AS source,coalesce(properties->>'utm_medium','none') AS medium,coalesce(properties->>'utm_campaign','none') AS campaign,count(*)::text AS count FROM analytics_events e WHERE ${this.conditions(actor,scope)} AND name='page.view' GROUP BY 1,2,3 ORDER BY count(*) DESC,1,2,3 LIMIT 100`),nextCursor:null};}
  async usage(actor:Actor,scope:QueryScope):Promise<AnalyticsResult>{
   const condition=this.conditions(actor,scope);const [row]=await this.store.query(this.store.database.db,sql`SELECT count(*)::text AS count,count(DISTINCT properties->>'actor_id')::text AS actors,count(DISTINCT company_id)::text AS companies FROM analytics_events e WHERE ${condition} AND source=${this.trustedSource} AND name='usage.action'`);
   const items=await this.store.query(this.store.database.db,sql`SELECT properties->>'action' AS action,properties->>'role' AS name,count(*)::text AS count FROM analytics_events e WHERE ${condition} AND source=${this.trustedSource} AND name='usage.action' GROUP BY 1,2 ORDER BY count(*) DESC LIMIT 100`);
-  return {metrics:[metric('actions','Kuzatilgan CRM amallari',row?.count??'0'),metric('actors','Amali kuzatilgan CRM hisoblari',row?.actors??'0'),metric('companies','Amali kuzatilgan maktablar',row?.companies??'0')],series:[],items,definitionVersion:version};
+  const previous=previousScope(scope),[before]=await this.store.query(this.store.database.db,sql`SELECT count(*)::text AS count,count(DISTINCT properties->>'actor_id')::text AS actors,count(DISTINCT company_id)::text AS companies FROM analytics_events e WHERE ${this.conditions(actor,previous)} AND source=${this.trustedSource} AND name='usage.action'`);
+  return {metrics:[metric('actions','Kuzatilgan CRM amallari',row?.count??'0'),metric('actors','Amali kuzatilgan CRM hisoblari',row?.actors??'0'),metric('companies','Amali kuzatilgan maktablar',row?.companies??'0')],series:[],items,comparison:{from:previous.from,to:previous.to,metrics:[metric('actions','Kuzatilgan CRM amallari',before?.count??'0'),metric('actors','Amali kuzatilgan CRM hisoblari',before?.actors??'0'),metric('companies','Amali kuzatilgan maktablar',before?.companies??'0')]},definitionVersion:version};
  }
  async learning(actor:Actor,scope:QueryScope):Promise<AnalyticsResult>{
   const condition=this.conditions(actor,scope),practice=scope.surface==='practice',complete=(await this.quality(actor,scope)).status==='fresh';
@@ -93,4 +103,19 @@ export class ReportingService {
   SELECT 'analytics:'||id::text AS id,actor_id AS "actorId",operation AS action,company_id AS "companyId",created_at AS "createdAt" FROM analytics_audit WHERE environment=${actor.environment}
   UNION ALL SELECT 'billing:'||id::text AS id,actor_id AS "actorId",operation AS action,company_id AS "companyId",created_at AS "createdAt" FROM billing_audit WHERE environment=${actor.environment}
  )a WHERE "createdAt">=(${scope.from}::date::timestamp AT TIME ZONE ${scope.timezone}) AND "createdAt"<(${scope.to}::date::timestamp AT TIME ZONE ${scope.timezone}) ${scope.companyId?sql`AND "companyId"=${scope.companyId}`:sql``} ORDER BY "createdAt" DESC,id DESC LIMIT 100`),nextCursor:null};}
+
+ async attributionWarning(actor:Actor,scope:QueryScope):Promise<{warnings?:string[]}>{if(!scope.companyId)return {};const [row]=await this.store.query(this.store.database.db,sql`SELECT count(*)::int AS count FROM analytics_events e WHERE e.environment=${actor.environment} AND e.company_id IS NULL AND e.name IN ('page.view','feature.used','funnel.step','client.error') AND e.occurred_at>=(${scope.from}::date::timestamp AT TIME ZONE ${scope.timezone}) AND e.occurred_at<(${scope.to}::date::timestamp AT TIME ZONE ${scope.timezone}) AND ${attributedCompany} IS NULL`);return Number(row?.count??0)>0?{warnings:[unattributed]}:{};}
+ async referrers(actor:Actor,scope:QueryScope){return {items:await this.store.query(this.store.database.db,sql`SELECT coalesce(properties->>'referrer','direct') AS source,count(*)::text AS count,count(DISTINCT anonymous_id)::text AS visitors FROM analytics_events e WHERE ${this.conditions(actor,scope)} AND name='page.view' GROUP BY 1 ORDER BY count(*) DESC,1 LIMIT 100`),nextCursor:null,...await this.attributionWarning(actor,scope)};}
+ async goals(actor:Actor,scope:QueryScope){return {items:await this.store.query(this.store.database.db,sql`SELECT properties->>'goal' AS name,count(*)::text AS count,count(DISTINCT coalesce(anonymous_id,session_id))::text AS visitors FROM analytics_events e WHERE ${this.conditions(actor,scope)} AND properties->>'goal' IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC,1 LIMIT 100`),nextCursor:null,summary:'Brauzer goal hodisasi rasmiy o‘quv yoki to‘lov natijasini tasdiqlamaydi.',...await this.attributionWarning(actor,scope)};}
+ async ranking(actor:Actor,scope:QueryScope){
+  const condition=this.conditions(actor,{...scope,companyId:undefined});
+  const rows=await this.store.query(this.store.database.db,sql`SELECT s.id,s.name,
+   (SELECT count(*) FROM analytics_events e WHERE ${condition} AND e.company_id=s.id AND e.source=${this.trustedSource} AND e.name='usage.action')::text AS actions,
+   (SELECT count(DISTINCT e.properties->>'actor_id') FROM analytics_events e WHERE ${condition} AND e.company_id=s.id AND e.source=${this.trustedSource} AND e.name='usage.action')::text AS actors,
+   (SELECT count(*) FROM analytics_events e WHERE ${condition} AND e.company_id=s.id AND e.source=${this.trustedSource} AND e.name='learning.result' AND e.properties->>'practice'='false')::text AS attempts,
+   (SELECT count(*) FROM analytics_events e WHERE ${condition} AND e.company_id=s.id AND e.source=${this.trustedSource} AND e.name='learning.result' AND e.properties->>'practice'='false' AND e.properties->>'outcome'='passed')::text AS passed
+   FROM analytics_schools s WHERE s.environment=${actor.environment} AND NOT s.is_demo ORDER BY 3 DESC,s.name,s.id LIMIT 200`);
+  return {items:rows.map((row,index)=>({rank:index+1,companyId:String(row.id),name:String(row.name),actions:String(row.actions),actors:String(row.actors),attempts:String(row.attempts),passed:String(row.passed)})),nextCursor:null,summary:'Reyting tasdiqlangan CRM amallari bo‘yicha. Brauzer tashriflari maktabga bog‘lanmagani uchun reytingga kirmaydi.'};
+ }
+
 }

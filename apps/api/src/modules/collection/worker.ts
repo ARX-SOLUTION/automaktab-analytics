@@ -28,6 +28,15 @@ export class WorkerDispatcher {
    for(const row of rows){
     let event;
     try{event=parseEventEnvelope(row.payload,row.trust==='trusted'?'trusted':'public');}catch{await this.quarantine(tx,row.id,'INVALID_STORED_EVENT');result.quarantined++;continue;}
+    if(row.trust==='trusted'&&event.name==='visit.school_linked'){
+     // Trusted visit attribution: stored as a link, never as an analytics event, and never written onto public rows.
+     const anonymous=typeof event.properties.anonymous_id==='string'?event.properties.anonymous_id:null,session=typeof event.properties.session_id==='string'?event.properties.session_id:null;
+     const [school]=event.company_id?await this.store.query(tx,sql`SELECT id FROM analytics_schools WHERE id=${event.company_id} AND environment=${this.environment}`):[];
+     if(!event.company_id||(!anonymous&&!session)){await this.quarantine(tx,row.id,'INVALID_TRUSTED_EVENT');result.quarantined++;continue;}
+     if(!school){await tx.execute(sql`UPDATE analytics_inbox SET blocker='PARENT_NOT_READY' WHERE id=${String(row.id)}::bigint`);result.deferred++;continue;}
+     await tx.execute(sql`INSERT INTO analytics_visit_links(source,environment,event_id,company_id,anonymous_id,session_id,linked_at) VALUES(${event.source},${event.environment},${event.event_id},${event.company_id},${anonymous},${session},${event.effective_at??event.occurred_at}::timestamptz) ON CONFLICT(source,environment,event_id) DO NOTHING`);
+     await tx.execute(sql`UPDATE analytics_inbox SET state='applied',blocker=NULL,applied_at=now() WHERE id=${String(row.id)}::bigint`);result.applied++;continue;
+    }
     if(row.trust==='trusted'){
      const applied=await this.projector.apply(tx,event);
      if(['PARENT_NOT_READY','SOURCE_BASELINE_MISSING','ALIAS_NOT_VERIFIED','VERSION_GAP'].includes(applied)){

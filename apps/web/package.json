@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "dependencies": {
-    "@automaktab/contracts": "workspace:*"
+    "@automaktab/contracts": "workspace:*",
+    "@tanstack/react-query": "5.108.10",
+    "@tanstack/react-router": "1.172.1"
   }
 }
