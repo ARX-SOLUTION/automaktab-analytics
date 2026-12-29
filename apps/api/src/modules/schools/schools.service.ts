@@ -11,6 +11,7 @@ type SourceHead={aggregate_type:string;aggregate_id:string;aggregate_version:str
 interface Snapshot {schema_version:1;source:string;environment:Environment;cutover_at:string;as_of:string;barrier_version:string;snapshot_hash:string;records:SourceRecord[];heads:SourceHead[];signal_heads:SourceHead[];baseline_records:SourceRecord[];baseline_hash:string;}
 export interface SourceQuality {dataThrough:string|null;coverageFrom:string|null;status:'fresh'|'stale'|'partial';warnings:string[];}
 type SourceState={manifest:Snapshot|null;records:Map<string,SourceRecord>;companies:Set<string>;global:Set<string>;warnings:Map<string,Set<string>>;dataThrough:string|null;coverageFrom:string|null};
+type Proof={canonical_id:string;start:number;end:number};
 type Fact={aggregate_type:string;aggregate_id:string;version:string;effective_at:Date;properties:Record<string,unknown>};
 const iso=(value:unknown)=>new Date(value instanceof Date?value.getTime():String(value)).toISOString();
 const day=(value:string)=>new Date(Date.parse(value)+5*3600000).toISOString().slice(0,10);
@@ -176,13 +177,29 @@ export class SchoolService {
    const [proof]=await this.store.query(tx,sql`SELECT canonical_id FROM analytics_subject_aliases WHERE source=${manifest.source} AND environment=${environment} AND company_id=${companyId} AND subject_id=${record.aggregate_id} AND effective_at<=${dataThrough}::timestamptz AND (revoked_at IS NULL OR revoked_at>${dataThrough}::timestamptz) ORDER BY effective_at DESC LIMIT 1`);
    if(proof?.canonical_id!==record.properties.billing_subject_id)blockers.push('ALIAS_NOT_VERIFIED');
   }
-  const intervals=this.intervals(facts as unknown as Fact[],companyId,from,to);
+  // The current heads can look healthy again after an invalid historical mapping.
+  // Keep fixed plans on their existing path and validate active charges under the company lock.
+  const proofs=new Map<string,Proof[]>();
+  if(purpose==='active'&&facts.some(f=>f.aggregate_type==='student'&&
+    (f.properties as Record<string,unknown>).billing_subject_id!==f.aggregate_id)){
+   const rows=await this.store.query(tx,sql`SELECT subject_id,canonical_id,effective_at,revoked_at
+    FROM analytics_subject_aliases WHERE source=${manifest.source} AND environment=${environment}
+    AND company_id=${companyId} AND effective_at<${to+'T00:00:00+05:00'}::timestamptz
+    AND (revoked_at IS NULL OR revoked_at>${from+'T00:00:00+05:00'}::timestamptz)
+    ORDER BY effective_at DESC`);
+   for(const row of rows){
+    const key=String(row.subject_id),list=proofs.get(key)??[];
+    list.push({canonical_id:String(row.canonical_id),start:Date.parse(iso(row.effective_at)),end:row.revoked_at?Date.parse(iso(row.revoked_at)):Infinity});
+    proofs.set(key,list);
+   }
+  }
+  const intervals=this.intervals(facts as unknown as Fact[],companyId,from,to,purpose==='active'?proofs:null,blockers);
   const eligible=new Map<string,BasisInterval[]>();for(const interval of intervals)if(interval.status==='active'&&!interval.deleted&&!interval.demo){const list=eligible.get(interval.subjectId)??[];list.push(interval);eligible.set(interval.subjectId,list);}
   for(const group of eligible.values())for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){const a=group[i]!,b=group[j]!;if(a.branchId!==b.branchId&&a.from<b.to&&b.from<a.to)blockers.push('CANONICAL_BRANCH_CONFLICT');}
   const checkpoint=contentHash({source:manifest.source,snapshotHash:manifest.snapshot_hash,baselineHash:manifest.baseline_hash,barrierVersion:manifest.barrier_version,asOf:manifest.as_of,heads:actual,intervals});
   return {complete:!blockers.length,blockers:[...new Set(blockers)],coverageFrom,dataThrough,checkpoint,intervals};
  }
- private intervals(facts:Fact[],company:string,from:string,to:string):BasisInterval[]{
+ private intervals(facts:Fact[],company:string,from:string,to:string,proofs:Map<string,Proof[]>|null,blockers:string[]):BasisInterval[]{
   const result:BasisInterval[]=[],subjects=[...new Set(facts.filter(fact=>fact.aggregate_type==='student').map(fact=>fact.aggregate_id))],groups=new Map<string,Fact[]>();
   for(const fact of facts){const key=fact.aggregate_type+':'+fact.aggregate_id,list=groups.get(key)??[];list.push(fact);groups.set(key,list);}
   for(const list of groups.values())list.sort((a,b)=>Date.parse(iso(a.effective_at))-Date.parse(iso(b.effective_at))||(BigInt(a.version)<BigInt(b.version)?-1:BigInt(a.version)>BigInt(b.version)?1:0));
@@ -195,7 +212,26 @@ export class SchoolService {
    for(let i=0;i<unique.length-1;i++){
     const at=unique[i]!,until=unique[i+1]!,student=pick('student',subject,at);if(!student)continue;
     const school=pick('company',company,at),branchId=String(student.properties.branch_id),branch=pick('branch',branchId,at),a=day(new Date(at).toISOString()),b=day(new Date(until).toISOString());if(a>=b)continue;
-    result.push({subjectId:String(student.properties.billing_subject_id??subject),branchId,from:a,to:b,status:String(student.properties.status),deleted:Boolean(student.properties.deleted_at)||!school||Boolean(school.properties.deleted_at)||!branch||Boolean(branch.properties.deleted_at),demo:school?.properties.is_demo===true});
+    const interval={subjectId:String(student.properties.billing_subject_id??subject),branchId,from:a,to:b,status:String(student.properties.status),deleted:Boolean(student.properties.deleted_at)||!school||Boolean(school.properties.deleted_at)||!branch||Boolean(branch.properties.deleted_at),demo:school?.properties.is_demo===true};
+    result.push(interval);
+    if(!proofs||interval.subjectId===subject||interval.status!=='active'||interval.deleted||interval.demo)continue;
+    // Check every change within [at, until), without splitting or rewriting billable days.
+    const target=interval.subjectId,history=proofs.get(subject)??[];
+    const changes=new Set([at]);
+    for(const fact of groups.get('student:'+target)??[])changes.add(Date.parse(iso(fact.effective_at)));
+    for(const proof of history){
+     changes.add(proof.start);
+     changes.add(proof.end);
+    }
+    for(const time of changes){
+     if(time<at||time>=until)continue;
+     const proof=history.find(p=>p.start<=time&&p.end>time);
+     const canonical=pick('student',target,time);
+     if(proof?.canonical_id!==target||!canonical||(canonical.properties.billing_subject_id??target)!==target){
+      blockers.push('ALIAS_NOT_VERIFIED');
+      break;
+     }
+    }
    }
   }
   return result;
