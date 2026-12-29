@@ -62,7 +62,7 @@ test('a source proof is required for aliases and revocation makes the current ba
  expect(await runtime.schools.qualitySummary({id:'synthetic-founder',environment:'synthetic'},{companyId:company})).toMatchObject({status:'partial',warnings:expect.arrayContaining(['ALIAS_NOT_VERIFIED'])});
 });
 
-test.each(['chain','cycle','repaired','revoked','superseded','future','direct'] as const)('active invoice validates alias history: %s',async scenario=>{
+test.each(['chain','cycle','repaired','revoked','superseded','microseconds','future','direct'] as const)('active invoice validates alias history: %s',async scenario=>{
  const source='crm-'+randomUUID(),companyId=randomUUID(),branch=randomUUID(),a=randomUUID(),b=randomUUID(),c=randomUUID();
  const environment='synthetic' as const,token='synthetic-alias',auth='Bearer '+token,actor={id:'billing-test-owner',environment};
  const runtime=createCollectionRuntime(store,{environment,trustedSource:source,trustedToken:token});
@@ -97,7 +97,8 @@ test.each(['chain','cycle','repaired','revoked','superseded','future','direct'] 
   await proof(a,c,'2099-01-01T00:00:00Z');
  }else if(scenario!=='direct'){
   if(scenario!=='cycle')await proof(b,target,second);
-  await change(b,target,second);
+  await change(b,target,scenario==='microseconds'?'2026-09-10T00:00:00.000900Z':second);
+  if(scenario==='microseconds')await change(b,b,'2026-09-10T00:00:00.000100Z','2');
   if(scenario==='repaired')await change(b,b,repair,'2');
  }
  await snapshot('1');
