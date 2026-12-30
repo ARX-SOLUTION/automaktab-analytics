@@ -1,4 +1,5 @@
 import {BillingService} from '../src/modules/billing/billing.service.js';
+import {calculateBilling} from '../src/modules/billing/domain/calculate.js';
 import {afterAll,expect,test} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {createFoundationApplication} from '../src/application/index.js';
@@ -119,4 +120,62 @@ test.each(['chain','cycle','repaired','revoked','superseded','microseconds','fut
   await expect(close).rejects.toMatchObject({code:'SOURCE_NOT_READY'});
   expect(preview).toMatchObject({canClose:false,totalMinor:null,blockers:expect.arrayContaining(['ALIAS_NOT_VERIFIED'])});
  }
+});
+
+// XAM-972: the close-readiness decision must not depend on a cosmetic fact's timestamp.
+// Compare both variants via the same public collection/proof/basis path, not private intervals().
+test('alias validation is invariant to a branch name update within the same business day',async()=>{
+ const environment='synthetic' as const,token='synthetic-alias',auth='Bearer '+token;
+ const periodStart='2026-09-01',periodEnd='2026-10-01',cutover='2026-08-31T19:00:00Z',now=new Date().toISOString();
+ async function fixture(branchTime:string,gap:boolean){
+  const source='crm-'+randomUUID(),companyId=randomUUID(),branch=randomUUID(),a=randomUUID(),b=randomUUID(),c=randomUUID();
+  const runtime=createCollectionRuntime(store,{environment,trustedSource:source,trustedToken:token});
+  const baseline:SourceRecord[]=[
+   {aggregate_type:'company',aggregate_id:companyId,aggregate_version:'0',company_id:companyId,properties:{name:'Synthetic School',slug:'school-'+companyId,status:'active',is_demo:false,created_at:cutover,deleted_at:null}},
+   {aggregate_type:'branch',aggregate_id:branch,aggregate_version:'0',company_id:companyId,properties:{name:'Synthetic Branch',company_id:companyId,is_active:true,created_at:cutover,deleted_at:null}},
+   ...[a,b,c].map(id=>({aggregate_type:'student' as const,aggregate_id:id,aggregate_version:'0',company_id:companyId,properties:{company_id:companyId,branch_id:branch,status:'active',created_at:cutover,deleted_at:null,billing_subject_id:id}}))
+  ];
+  const records=[...baseline];
+  const snapshot=(version:string)=>runtime.collector.acceptSnapshot({schema_version:1,source,environment,cutover_at:cutover,as_of:now,barrier_version:version,snapshot_hash:snapshotHash(records),records,heads:records.map(({aggregate_type,aggregate_id,aggregate_version})=>({aggregate_type,aggregate_id,aggregate_version})),signal_heads:[],baseline_records:baseline,baseline_hash:snapshotHash(baseline)},auth);
+  await snapshot('0');
+  const proofId=randomUUID(),aliasStart='2026-09-02T00:00:00Z';
+  const verify=(effectiveAt:string,id:string)=>runtime.schools.verifyAlias({source,environment,companyId,subjectId:a,canonicalId:b,effectiveAt,proofId:id},auth);
+  const change=async(id:string,version:string,effective_at:string,properties:Record<string,unknown>)=>{
+   const index=records.findIndex(record=>record.aggregate_id===id);
+   const previous=records[index]!;
+   const record={...previous,aggregate_version:version,properties:{...previous.properties,...properties}};
+   const admitted=await runtime.collector.admit({events:[{...record,event_id:randomUUID(),schema_version:1,name:record.aggregate_type+'.updated',source,environment,occurred_at:now,effective_at}]},'trusted',auth);
+   expect(admitted.events[0]?.status).toBe('accepted');
+   await runtime.processBatch();
+   records[index]=record;
+  };
+  await verify(aliasStart,proofId);
+  await change(a,'1',aliasStart,{billing_subject_id:b});
+  if(gap){
+   await runtime.schools.revokeAlias({source,environment,companyId,proofId,revokedAt:'2026-09-10T10:00:00Z'},auth);
+   await verify('2026-09-10T12:00:00Z',randomUUID());
+  }
+  // Unchanged billing meaning; this is a real, later version of the same source subject.
+  await change(a,'2','2026-09-10T13:00:00Z',{billing_subject_id:b});
+  await change(branch,'1',branchTime,{name:'Synthetic Renamed Branch'});
+  await snapshot('1');
+  const basis=await store.transaction(tx=>runtime.schools.getBasis(tx,companyId,periodStart,periodEnd,environment));
+  const fixed=await store.transaction(tx=>runtime.schools.getBasis(tx,companyId,periodStart,periodEnd,environment,'fixed'));
+  // Arithmetic computed on intervals is a diagnostic, never a real close when the basis is incomplete.
+  const calculation=calculateBilling({planType:'active_student',amountMinor:'30000',contractFrom:periodStart,contractTo:null,periodStart,periodEnd,intervals:basis.intervals});
+  expect(calculation.lines.every(line=>line.branchId===branch)).toBe(true);
+  const label=(id:string|undefined)=>{if(id===a)return 'A';if(id===b)return 'B';if(id===c)return 'C';throw new Error('Unexpected synthetic billing subject');};
+  return {complete:basis.complete,blockers:[...basis.blockers].sort(),fixedComplete:fixed.complete,fixedBlockers:[...fixed.blockers].sort(),total:calculation.totalMinor,lines:calculation.lines.map(line=>({...line,subjectId:label(line.subjectId),branchId:'branch'})).sort((x,y)=>x.subjectId.localeCompare(y.subjectId))};
+ }
+ const early='2026-09-10T09:30:00Z',late='2026-09-10T15:00:00Z';
+ const validEarly=await fixture(early,false),validLate=await fixture(late,false);
+ expect(validEarly).toEqual(validLate);
+ expect(validEarly).toMatchObject({complete:true,blockers:[],fixedComplete:true,fixedBlockers:[],total:'61000'});
+ expect(validEarly.lines.map(({subjectId,days,amountMinor})=>({subjectId,days,amountMinor}))).toEqual([{subjectId:'A',days:1,amountMinor:'1000'},{subjectId:'B',days:30,amountMinor:'30000'},{subjectId:'C',days:30,amountMinor:'30000'}]);
+ const gapEarly=await fixture(early,true),gapLate=await fixture(late,true);
+ // No assumption about strict intraday vs day-sampled identity policy is needed for this invariant.
+ // The decision, fixed-plan controls and identical diagnostic charge must agree for cosmetic changes.
+ expect(gapEarly).toMatchObject({fixedComplete:true,fixedBlockers:[],total:'61000',lines:validEarly.lines});
+ expect(gapLate).toMatchObject({fixedComplete:true,fixedBlockers:[],total:'61000',lines:validEarly.lines});
+ expect(gapEarly).toEqual(gapLate);
 });
