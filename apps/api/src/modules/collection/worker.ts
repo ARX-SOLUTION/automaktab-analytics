@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm';
-import {parseEventEnvelope,type Environment} from '@automaktab/contracts';
+import {parseEventEnvelope,type Environment,type EventEnvelope} from '@automaktab/contracts';
 import {ProductStore,type ProductExecutor} from '../../db/product-store.js';
 import {SchoolProjector} from '../schools/projector.js';
 import {SchoolService} from '../schools/schools.service.js';
@@ -24,6 +24,7 @@ export class WorkerDispatcher {
    const rows=await this.store.query(tx,sql`SELECT id,payload,trust FROM analytics_inbox WHERE environment=${this.environment} AND state='pending' ORDER BY (blocker IS NOT NULL),id LIMIT ${limit} FOR UPDATE SKIP LOCKED`);
    const companies=[...new Set(rows.map(row=>(row.payload as {company_id?:string}).company_id).filter((id):id is string=>Boolean(id)))].sort();
    for(const company of companies)await this.store.lock(tx,company,this.environment);
+   if(rows.every(row=>row.trust==='public'))return this.dispatchPublic(tx,rows);
    const result:DispatchResult={processed:rows.length,applied:0,deferred:0,quarantined:0};
    for(const row of rows){
     let event;
@@ -50,6 +51,23 @@ export class WorkerDispatcher {
    }
    return result;
   });
+ }
+ private async dispatchPublic(tx:ProductExecutor,rows:Record<string,unknown>[]):Promise<DispatchResult>{
+  const result:DispatchResult={processed:rows.length,applied:0,deferred:0,quarantined:0};
+  const valid:{id:string;event:EventEnvelope}[]=[];
+  for(const row of rows){
+   let event:EventEnvelope;
+   try{event=parseEventEnvelope(row.payload,'public');}catch{await this.quarantine(tx,row.id,'INVALID_STORED_EVENT');result.quarantined++;continue;}
+   valid.push({id:String(row.id),event});
+  }
+  if(valid.length){
+   const values=valid.map(({event})=>sql`(${event.source},${event.environment},${event.event_id},${event.name},NULL,NULL,${event.anonymous_id??null},${event.session_id??null},${event.occurred_at}::timestamptz,${JSON.stringify(event.properties)}::jsonb)`);
+   await tx.execute(sql`INSERT INTO analytics_events(source,environment,event_id,name,company_id,branch_id,anonymous_id,session_id,occurred_at,properties) VALUES ${sql.join(values,sql`, `)} ON CONFLICT(source,environment,event_id) DO NOTHING`);
+   const ids=valid.map(({id})=>sql`${id}::bigint`);
+   await tx.execute(sql`UPDATE analytics_inbox SET state='applied',blocker=NULL,applied_at=now() WHERE id IN (${sql.join(ids,sql`, `)})`);
+   result.applied=valid.length;
+  }
+  return result;
  }
  private async quarantine(tx:ProductExecutor,id:unknown,blocker:string){await tx.execute(sql`UPDATE analytics_inbox SET state='quarantined',blocker=${blocker},attempts=attempts+1 WHERE id=${String(id)}::bigint`);}
 }
