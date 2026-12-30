@@ -1,3 +1,4 @@
+import {BillingService} from '../src/modules/billing/billing.service.js';
 import {afterAll,expect,test} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {createFoundationApplication} from '../src/application/index.js';
@@ -59,4 +60,63 @@ test('a source proof is required for aliases and revocation makes the current ba
  await runtime.schools.revokeAlias({source,environment:'synthetic',companyId:company,proofId,revokedAt:'2026-09-20T00:00:00Z'},'Bearer '+token);
  expect((await store.transaction(tx=>runtime.schools.getBasis(tx,company,'2026-09-01','2026-10-01','synthetic'))).blockers).toContain('ALIAS_NOT_VERIFIED');
  expect(await runtime.schools.qualitySummary({id:'synthetic-founder',environment:'synthetic'},{companyId:company})).toMatchObject({status:'partial',warnings:expect.arrayContaining(['ALIAS_NOT_VERIFIED'])});
+});
+
+test.each(['chain','cycle','repaired','revoked','superseded','microseconds','future','direct'] as const)('active invoice validates alias history: %s',async scenario=>{
+ const source='crm-'+randomUUID(),companyId=randomUUID(),branch=randomUUID(),a=randomUUID(),b=randomUUID(),c=randomUUID();
+ const environment='synthetic' as const,token='synthetic-alias',auth='Bearer '+token,actor={id:'billing-test-owner',environment};
+ const runtime=createCollectionRuntime(store,{environment,trustedSource:source,trustedToken:token});
+ const cutover='2026-08-31T19:00:00Z',now=new Date().toISOString(),first='2026-09-05T00:00:00Z',second='2026-09-10T00:00:00Z',repair='2026-09-20T00:00:00Z';
+ const baseline:SourceRecord[]=[
+  {aggregate_type:'company',aggregate_id:companyId,aggregate_version:'0',company_id:companyId,properties:{name:'Synthetic School',slug:'school-'+companyId,status:'active',is_demo:false,created_at:cutover,deleted_at:null}},
+  {aggregate_type:'branch',aggregate_id:branch,aggregate_version:'0',company_id:companyId,properties:{name:'Synthetic Branch',company_id:companyId,is_active:true,created_at:cutover,deleted_at:null}},
+  ...[a,b,c].map(id=>({aggregate_type:'student' as const,aggregate_id:id,aggregate_version:'0',company_id:companyId,properties:{company_id:companyId,branch_id:branch,status:'active',created_at:cutover,deleted_at:null,billing_subject_id:id}}))
+ ];
+ const records=[...baseline];
+ const snapshot=(version:string)=>runtime.collector.acceptSnapshot({schema_version:1,source,environment,cutover_at:cutover,as_of:now,barrier_version:version,snapshot_hash:snapshotHash(records),records,heads:records.map(({aggregate_type,aggregate_id,aggregate_version})=>({aggregate_type,aggregate_id,aggregate_version})),signal_heads:[],baseline_records:baseline,baseline_hash:snapshotHash(baseline)},auth);
+ await snapshot('0');
+ const proof=(subjectId:string,canonicalId:string,effectiveAt:string,proofId=randomUUID())=>runtime.schools.verifyAlias({source,environment,companyId,subjectId,canonicalId,effectiveAt,proofId},auth);
+ const change=async(id:string,target:string,effective_at:string,version='1')=>{
+  const index=records.findIndex(r=>r.aggregate_id===id),previous=records[index]!;
+  const record={...previous,aggregate_version:version,properties:{...previous.properties,billing_subject_id:target}};
+  await runtime.collector.admit({events:[{...record,event_id:randomUUID(),schema_version:1,name:'student.updated',source,environment,occurred_at:now,effective_at}]},'trusted',auth);
+  await runtime.processBatch();
+  records[index]=record;
+ };
+ const proofId=randomUUID(),target=scenario==='cycle'?a:c;
+ await proof(a,b,first,proofId);
+ if(scenario==='cycle')await proof(b,target,second);
+ await change(a,b,first);
+ if(scenario==='revoked'){
+  await runtime.schools.revokeAlias({source,environment,companyId,proofId,revokedAt:second},auth);
+  await proof(a,b,repair);
+ }else if(scenario==='superseded'){
+  await proof(a,b,repair);
+  await proof(a,c,second); // Backdated change hidden by the latest proof.
+ }else if(scenario==='future'){
+  await proof(a,c,'2099-01-01T00:00:00Z');
+ }else if(scenario!=='direct'){
+  if(scenario!=='cycle')await proof(b,target,second);
+  await change(b,target,scenario==='microseconds'?'2026-09-10T00:00:00.000900Z':second);
+  if(scenario==='microseconds')await change(b,b,'2026-09-10T00:00:00.000100Z','2');
+  if(scenario==='repaired')await change(b,b,repair,'2');
+ }
+ await snapshot('1');
+ const billing=new BillingService(store,runtime.schools.getBasis.bind(runtime.schools),()=>new Date('2026-10-08T12:00:00Z'));
+ const policy=await billing.policyStatus(actor);
+ const confirmed=await billing.confirmPolicy(actor,{confirmed:true,expectedPolicyHash:policy.policyHash},randomUUID());
+ const bind=(p:{previewId:string;previewHash:string;ledgerRevision:string;input:Record<string,unknown>})=>({...p.input,previewId:p.previewId,expectedPreviewHash:p.previewHash,expectedLedgerRevision:p.ledgerRevision});
+ const draft=await billing.previewContract(actor,{action:'create',companyId,planType:'active_student',amountMinor:'30000',currency:'UZS',businessTimezone:'Asia/Tashkent',effectiveFrom:'2026-09-01',policyRevisionId:confirmed.revisionId});
+ const contract=await billing.createContract(actor,bind(draft),randomUUID());
+ const activation=await billing.previewContract(actor,{action:'confirm',contractId:contract.id,expectedRevision:contract.revision});
+ await billing.confirmContract(actor,contract.id,bind(activation),randomUUID());
+ const preview=await billing.previewInvoice(actor,contract.id,{periodStart:'2026-09-01',periodEnd:'2026-10-01'});
+ const close=billing.closeInvoice(actor,contract.id,bind(preview),randomUUID());
+ if(scenario==='direct'||scenario==='future'){
+  expect(preview.canClose).toBe(true);
+  await expect(close).resolves.toMatchObject({totalMinor:preview.totalMinor});
+ }else{
+  await expect(close).rejects.toMatchObject({code:'SOURCE_NOT_READY'});
+  expect(preview).toMatchObject({canClose:false,totalMinor:null,blockers:expect.arrayContaining(['ALIAS_NOT_VERIFIED'])});
+ }
 });
