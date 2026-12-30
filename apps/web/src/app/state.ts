@@ -8,6 +8,18 @@ export function currentPeriod(now=new Date()):{from:string;to:string}{
  const year=Number(parts.find(part=>part.type==='year')?.value);const month=Number(parts.find(part=>part.type==='month')?.value);
  const from=`${year}-${String(month).padStart(2,'0')}-01`;const next=new Date(Date.UTC(year,month,1));return {from,to:next.toISOString().slice(0,10)};
 }
+export function periodPreset(preset:'7d'|'30d'|'current_month'|'previous_month',now=new Date()):{from:string;to:string}{
+ if(preset==='current_month')return currentPeriod(now);
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tashkent',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+ const year=Number(parts.find(part=>part.type==='year')?.value);const month=Number(parts.find(part=>part.type==='month')?.value);const day=Number(parts.find(part=>part.type==='day')?.value);
+ if(preset==='previous_month'){
+  const start=new Date(Date.UTC(year,month-2,1));const end=new Date(Date.UTC(year,month-1,1));
+  return {from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10)};
+ }
+ const days=preset==='7d'?7:30;
+ const end=new Date(Date.UTC(year,month-1,day+1));const start=new Date(Date.UTC(year,month-1,day+1-days));
+ return {from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10)};
+}
 export function tashkentDateTime(now=new Date()):string{
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tashkent',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
  const part=(type:string)=>parts.find(item=>item.type===type)?.value??'';return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;

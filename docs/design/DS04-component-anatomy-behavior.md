@@ -1,27 +1,27 @@
 # DS04 — Component Anatomy and Behavior
 
-Version: `automaktab-dark-1.0-draft`; proposed handoff. [DS00](DS00-overview.md) sets system authority. [DS05](DS05-controls-states.md) specializes the four required control families. Proposed components consume versioned transport contracts and semantic design tokens; no runtime component exists yet.
+Version: `automaktab-dark-2.0`; implemented component contract pending exact-candidate visual/AT evidence. [DS00](DS00-overview.md) sets system authority. [DS05](DS05-controls-states.md) specializes the four required control families. Components consume versioned transport contracts and the semantic tokens in DS01 (implemented as custom properties in `apps/web/src/app/styles.css`, with shared primitives in `apps/web/src/app/components.tsx`). The trend chart renders a line plus two-stop alpha area fill, dashed Y-axis gridlines, interactive hover crosshair and header readout, point markers, a focusable horizontal-scroll wrapper, and the synchronized table alternative.
 
 ## Anatomy
 
 | Component | Required anatomy and information |
 | --- | --- |
 | Page header | Heading, purpose/context, safe school/surface/date scope, persistent sample label, relevant primary action |
-| Filter band | Labeled date/timezone/school/branch/surface/environment; active count, reset, clear applied scope |
-| Metric | Label, value or explicit unavailable state, unit, definition, comparison basis, data-through/coverage and drilldown |
-| Chart | Title, axes/units, legend with markers/text, safe tooltip, synchronized text/table alternative, coverage gaps |
-| Data table | Caption/context, real headers/cells, sort semantics, bounded cursor pages, row action names, currency/units |
-| Source status | Oldest contributing boundary, cutover/checkpoint, gaps/blockers and safe next action; never generic green “healthy” on unknown data |
+| Filter band | Labeled date/timezone/school/branch/surface/environment; quick period presets (`7 kun`, `30 kun`, `Joriy oy`, `O‘tgan oy` with `aria-pressed`), active count, reset, clear applied scope |
+| Metric | Unified KPI strip with hairline dividers, label, value or explicit unavailable state, unit, definition, comparison basis, data-through/coverage and drilldown; no decorative accent dots |
+| Chart | Title, header readout (peak/known days or hovered date/value), dashed Y-axis gridlines, axes/units, hover crosshair, safe tooltip, synchronized text/table alternative, coverage gaps |
+| Data table | Caption/context, real headers/cells, right-aligned tabular numeric columns, optional proportional SVG horizontal bars in breakdown/ranking rows (hidden in forced-colors), sort semantics, bounded cursor pages, row action names, currency/units |
+| Source status | Oldest contributing boundary, cutover/checkpoint, gaps/blockers, plain live-status label (no pulsing dot) and safe next action; never generic green “healthy” on unknown data |
 | Field | Persistent label, control, optional units/affixes, helper/required state, associated error |
 | Review panel | School/currency/period/business timezone, basis/revisions/source proof, consequences, blockers, deliberate confirm/cancel |
 | Dialog/drawer | Accessible title/description, initial focus, contained modal keyboard behavior when modal, cancel, focus restoration |
 | Financial history | Immutable original, linked correction/reversal, actor/time/reason and separately refreshed current balances |
 
-## Proposed component contracts and ownership
+## Component contracts and ownership
 
 FE-01 owns shared primitives. FE-02 owns session/nav/route/filter behavior, FE-03 read-state/format/query adapters, FE-16 command intent/recovery. Feature owners consume these; they do not create another shared component library.
 
-Proposed state interfaces for later contract freeze: `DataViewState` = loading/ready/empty/unknown/stale/partial/error/denied; `CommandState` = idle/reviewing/submitting/unknown/committed/conflict/blocked. They are presentation states, not proof of source trust, authorization or financial commit. Choose one controlled state source; avoid dual internal/external value or duplicated query-cache state. IDs, request results and permissions come from the shared API contract.
+State interfaces used by the implemented presentation layer: `DataViewState` = loading/ready/empty/unknown/stale/partial/error/denied; `CommandState` = idle/reviewing/submitting/unknown/committed/conflict/blocked. They are presentation states, not proof of source trust, authorization or financial commit. Choose one controlled state source; avoid dual internal/external value or duplicated query-cache state. IDs, request results and permissions come from the shared API contract.
 
 Loading/error/disabled are orthogonal flags where applicable; define precedence. Permission/session denial prevents protected rendering regardless of cached success. UNKNOWN financial intent takes precedence over edited-form validity. Loading does not erase a persistent server result without a declared refresh state. An error label cannot silently overwrite an in-progress/unknown commit state.
 

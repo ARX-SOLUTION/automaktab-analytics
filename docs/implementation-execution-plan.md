@@ -15,7 +15,7 @@ Status: **execution-plan draft, approval and execution-method selection pending*
 ## Global constraints
 
 - Allowed repository is this analytics directory only. Reinspect branch, tree and local instructions before any execution; preserve unrelated edits. No sibling source work, root/shared-machine config, host app runtime or global package install.
-- Latest direction is dark deep-gray/slate + tech-blue, DM Sans; one DS token/asset manifest. Approved design version is `automaktab-dark-1.0-draft`; implementation/versioning and licensed assets still need evidence.
+- Latest direction is warm charcoal + coral/sky-blue accents, DM Sans; one DS token/asset manifest. Implemented design version is `automaktab-dark-2.0` (DS `automaktab-dark-2.0-draft`); exact-candidate visual/AT and review evidence still pending.
 - Internal founder/team audience; synthetic founder fixture is never a production identity grant. No live auth, tracking, billing, external reminders, credentials or cloud resources without separate applicable authorization.
 - Browser events never establish school ownership, official results, verified links, billable lifecycle or payment. School identity is Company.id; aliases are school-scoped and phones never identity evidence.
 - Money is integer minor-unit decimal strings with explicit currency/server-confirmed scale. Tuition is not platform revenue. Immutable invoice facts, append-only corrections, atomic idempotency/business uniqueness/company concurrency guard and audit are mandatory.

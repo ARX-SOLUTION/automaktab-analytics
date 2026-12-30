@@ -1,27 +1,30 @@
 # DS02 — Typography and Product Writing
 
-Version: `automaktab-dark-1.0-draft`. Proposed developer specification; [DS00](DS00-overview.md) defines authority and approval. Retain DM Sans with `system-ui, sans-serif` fallback. Font origin: [Google Fonts specimen](https://fonts.google.com/specimen/DM+Sans); before shipping self-hosted files, record exact release/file, license, subset and content hash. No font has been downloaded or installed by this document.
+Version: `automaktab-dark-2.0`. Implemented developer specification; [DS00](DS00-overview.md) defines authority and approval. Retain DM Sans with `system-ui, sans-serif` fallback. Font origin: [Google Fonts specimen](https://fonts.google.com/specimen/DM+Sans); self-hosted file, release, license and content hash are recorded in `apps/web/src/design/manifest.json`.
 
 ## Type roles
 
-Use rem units against the user's default root font size; pixels below are 16px-root equivalents, not a fixed root override. Use a fixed role scale rather than viewport-fluid headings. A narrow layout changes structure, not readability.
+Use rem units against the user's default root font size; pixels below are 16px-root equivalents, not a fixed root override. The page title uses a bounded `clamp(1.75rem, 1.45rem + 1vw, 2.125rem)` between a readable narrow minimum and a tight extrabold wide maximum; all other roles use fixed rem sizes. A narrow layout changes structure, not readability.
 
 | Role | Size / line-height | Weight | Use |
 | --- | --- | --- | --- |
-| `type.pageTitle` | 1.75rem / 2.25rem | 600 | One page heading |
-| `type.sectionTitle` | 1.25rem / 1.75rem | 600 | Section hierarchy |
-| `type.metric` | 2rem / 2.5rem | 600 | Principal value with visible unit |
-| `type.body` | 1rem / 1.5rem | 400 | Explanations and financial review |
-| `type.control` | .875rem / 1.25rem | 500 | Buttons, nav, field labels |
-| `type.table` | .875rem / 1.25rem | 400 | Dense but readable rows |
-| `type.meta` | .8125rem / 1.25rem | 400 | Noncritical metadata |
-| `type.code` | .875rem / 1.375rem | 400 | Opaque IDs, safe request IDs only |
+| `type.pageTitle` | clamp 1.75rem–2.125rem / 1.15 | 800, tracking -.035em | One page heading; balanced wrap |
+| `type.sectionTitle` | 1.0625rem / 1.4 (`h2`); .9375rem / 1.4 (`h3`) | 700, tracking -.015em | Panel and section hierarchy |
+| `type.metric` | 2.125rem / 1.1 (1.75rem ≤600px) | 800, tracking -.03em | Principal value with visible unit |
+| `type.body` | .9375rem / 1.5 | 400 | Explanations and financial review |
+| `type.control` | .8125rem / 1.25 | 600 (700 primary) | Buttons, nav, field labels (labels 600 secondary text) |
+| `type.table` | .8125rem / 1.45 (headers .75rem / 600) | 400 | Dense but readable rows |
+| `type.meta` | .8125rem / 1.45; small .75rem | 400–500 | Metadata, badges, footnotes |
+| `type.code` | .8125rem monospace (`--type-code`) | 400 | Opaque IDs, safe request IDs only |
+| `type.chartLabel` | .625rem wide / .75rem narrow ≤768px | 500 | SVG axis tick labels; never below .625rem |
 
-Heading/body prose measures stay near 65–75 characters where practical. Monetary review and errors use body/control roles, not tiny metadata. Essential units, status or blockers must not be visually demoted or clipped. Use tabular numbers for dates, money and aligned metrics; right-align numeric table columns, left-align labels. Monospace fallback for safe opaque IDs only, not all data.
+Implementation tokens (`styles.css` `:root`): `--type-page-title`, `--type-section-title`, `--type-subsection-title`, `--type-metric`, `--type-metric-narrow`, `--type-body`, `--type-control`, `--type-input`, `--type-table`, `--type-table-head`, `--type-meta`, `--type-small`, `--type-micro`, `--type-overline`, `--type-brand`, `--type-login-title`, `--type-code`, `--type-chart-label`, `--type-chart-label-narrow`. Every `font-size` declaration uses one of these tokens.
+
+Heading/body prose measures stay near 65–75 characters where practical (`.prose` max-width 72ch). Monetary review and errors use body/control roles, not tiny metadata. Essential units, status or blockers must not be visually demoted or clipped. Use tabular numbers for dates, money and aligned metrics; right-align numeric table columns, left-align labels. Monospace fallback for safe opaque IDs only, not all data.
 
 ## Formatting
 
-Format with an explicit approved locale and display timezone; contracts retain their business timezone. Product UI language is unresolved; proposed first locale is Uzbek Latin, with externalized copy. This document uses English example copy, not approved final translations. Avoid concatenating translated sentence fragments; define plural/date/number messages as complete units.
+Format with an explicit approved locale and display timezone; contracts retain their business timezone. Product UI language is Uzbek Latin (manifest `locale: uz-Latn`), with externalized copy; this document uses English example copy, not the shipped translations. Avoid concatenating translated sentence fragments; define plural/date/number messages as complete units.
 
 Read money from decimal minor strings and server-confirmed currency scale. No lossy Number conversion or guessed scale. Keep currency visible in cells, totals and review summaries. Do not sum currencies. Show counts, percentages and durations with their explicit units and metric definitions; compare only compatible periods. Unknown is “Unavailable” with a reason, not `0` or `0%`. Long values wrap or expose a labeled table/detail view; truncation never hides reviewed financial consequences.
 

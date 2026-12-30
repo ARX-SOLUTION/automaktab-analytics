@@ -1,6 +1,6 @@
 # DS03 — Spacing, Geometry and Elevation
 
-Version: `automaktab-dark-1.0-draft`; proposed specification. [DS00](DS00-overview.md), [colors](DS01-color.md) and [type](DS02-typography-writing.md) are authoritative together. Implementation owner: FE-01, with FE-02 owning app layout wiring.
+Version: `automaktab-dark-2.0`; implemented specification pending exact-candidate visual/AT evidence. [DS00](DS00-overview.md), [colors](DS01-color.md) and [type](DS02-typography-writing.md) are authoritative together. Implementation owner: FE-01, with FE-02 owning app layout wiring.
 
 ## Spacing scale
 
@@ -18,29 +18,32 @@ Use a 4px-equivalent base with rem units; do not set a fixed root font size.
 | `space.10` | 2.5 | 40px | Major transition |
 | `space.12` | 3 | 48px | Spacious section boundary |
 
+Dense-data and off-grid adjustments use the remaining spacing tokens so no component hard-codes spacing: `space.1px` .0625rem, `space.2px` .125rem, `space.3px` .1875rem, `space.5px` .3125rem, `space.6px` .375rem, `space.7px` .4375rem, `space.10px` .625rem, `space.13px` .8125rem, `space.14px` .875rem, `space.15px` .9375rem, `space.18px` 1.125rem, `space.22px` 1.375rem, and `space.neg1px` -.0625rem (visually-hidden 1px inset). All `padding`, `margin`, `gap`, `inset`, `top/right/bottom/left` literals outside `:root` are replaced by these tokens; `0` and `auto` remain literals.
+
 ## Layout and density
 
-Proposed wide rail: 15rem (240px equivalent); mobile navigation is a named drawer, not an icon-only permanent rail. Page padding: 1.5rem wide, 1rem narrow. Working content uses available width; narrative/financial explanation has readable max-width. Tables can remain dense, while receipt review totals get clear group separation.
+Wide rail: 15rem (240px equivalent); mobile navigation is a named native drawer, not an icon-only permanent rail. Workspace is centred with max-width 100rem; page padding 1.5rem 2rem wide, 1.25rem 1rem ≤768px. The filter band is a panel card: five-column grid wide (date ×2, school ×2.2 min 19rem, branch ×1.1, surface ×0.9), switching by inline-size container query to two columns ≤1000px (school spans the row) and one column ≤600px; the summary footer wraps at narrow container widths. Narrative/financial explanation has readable max-width. Tables can remain dense, while receipt review totals get clear group separation.
 
 At 1280/1440px show rail and expanded filter group; at 768px allow collapsed navigation and wrapping filter rows; at 360px stack controls and keep active filter count/reset visible. The 320px reflow test remains mandatory. Use content-driven breakpoints where real long-label testing proves necessary; these widths are evidence targets, not permission to clip between them.
 
-Control heights: standard 2.5rem (40px), prominent touch 2.75rem (44px); compact table action 2rem (32px) only with sufficient hit area/spacing. A11Y-03 AA minimum is 24×24 CSS pixels or a documented allowed exception; 44px is a project preference. Controls may grow with text, errors and zoom; never hard-clip their content to the nominal height. Table rows start at 2.75rem and grow for wrapped labels. One layout handles minimum, typical and very large synthetic records.
+Control heights: standard 2.5rem (40px), compact filter controls 2.25rem, `.small` table/nav actions 2rem (32px) only with sufficient hit area/spacing, prominent login/touch actions 2.75rem (44px) via coarse-pointer media query. A11Y-03 AA minimum is 24×24 CSS pixels or a documented allowed exception; 44px is a project preference. Controls may grow with text, errors and zoom; never hard-clip their content to the nominal height. Table rows start at 2.75rem and grow for wrapped labels. One layout handles minimum, typical and very large synthetic records.
 
 ## Radius, borders and shadows
 
 | Role | Specification |
 | --- | --- |
-| `radius.control` | .375rem (6px equivalent) |
-| `radius.panel` | .5rem (8px) |
-| `radius.dialog` | .75rem (12px) |
-| `radius.badge` | .25rem (4px); no oversized decorative pills |
+| `radius.control` | .625rem (10px equivalent) on buttons, inputs, selects, notices, data status |
+| `radius.panel` | 1rem (16px) on panels, metrics band, filter band, login panel, drawer |
+| `radius.compact` | .5rem (8px) on nav links, compact filter controls, small buttons, pagination inside filters |
+| `radius.review` | .875rem (14px) on inline financial review surfaces; `.notice` uses .75rem |
+| `radius.badge` | 999px pill on status badges and the environment tag |
 | Divider | 1px `border.decorative`, not required identification |
 | Control boundary | 1px `border.control`; semantic error boundary uses danger text color |
-| Focus | 2px `focus.ring`, 2px opaque surrounding-surface offset |
-| Popover shadow | `0 8px 24px rgba(0,0,0,.28)` plus opaque raised surface and border |
-| Dialog shadow | `0 16px 48px rgba(0,0,0,.4)` plus opaque raised surface and border |
+| Focus | 2px `focus.ring` (`#8DCDFF`), 2px opaque surrounding-surface offset (inputs and global controls) |
+| Popover elevation | Opaque raised surface plus border; no `box-shadow` (no popover component is implemented and there is no shadow token) |
+| Dialog elevation | Opaque raised surface plus border; no `box-shadow`; drawer backdrop uses `--backdrop-dialog` rgba(0,0,0,.7) |
 
-Elevation is primarily surface contrast and boundary, not black shadow on a dark canvas. Shadows are decorative and cannot be the only cue to a control or modal. The backdrop may dim context but modal text stays on an opaque measured surface. Measure composite colors when translucency is used.
+Elevation on cards is surface contrast plus boundary, not black shadow on a dark canvas. Shadows are decorative and cannot be the only cue to a control or modal. The backdrop may dim context but modal text stays on an opaque measured surface. Measure composite colors when translucency is used.
 
 ## Layers and motion
 

@@ -1,6 +1,6 @@
 # DS05 — Buttons, TextFields, Badges and Navigation
 
-Version: `automaktab-dark-1.0-draft`; proposed developer specification. [DS01](DS01-color.md), [DS02](DS02-typography-writing.md), [DS03](DS03-spacing-radius-shadows.md) and [DS04](DS04-component-anatomy-behavior.md) govern visuals/behavior. FE-01 owns shared primitives; FE-02 owns navigation/session behavior.
+Version: `automaktab-dark-2.0`; implemented control specification pending exact-candidate visual/AT evidence. [DS01](DS01-color.md), [DS02](DS02-typography-writing.md), [DS03](DS03-spacing-radius-shadows.md) and [DS04](DS04-component-anatomy-behavior.md) govern visuals/behavior. FE-01 owns shared primitives; FE-02 owns navigation/session behavior.
 
 ## Shared state precedence
 
@@ -14,21 +14,21 @@ Anatomy: optional decorative 16px icon, concise verb label, optional pending ind
 
 | State | Visual | Behavior / accessible result |
 | --- | --- | --- |
-| Default primary | blue.600 fill, white label | Enter/Space activation, one action |
-| Hover | blue.700 fill | No layout shift or hidden extra action |
-| Pressed | blue.800 fill | Temporary activation feedback, not committed success |
-| Focus-visible | Default/hover plus blue.300 ring with opaque offset | Visible/unobscured keyboard focus |
-| Secondary default/hover | Panel/raised fill, control border, primary text | Equal readable behavior; no blue fill competition |
-| Tertiary | Underlined link color when inline, clear action name | No ambiguous link/button semantics |
-| Danger default/hover/pressed | red.700/.800/.900, white label | Reviewed consequence and explicit label; no destructive initial focus |
-| Disabled | Slate.700 fill and `text.disabled` label | Native disabled; reason visible in nearby text, not hover-only |
+| Default primary | coral.500 `#E16540` fill, coral.950 `#1B0D07` label | Enter/Space activation, one action |
+| Hover | coral.400 `#EF7B56` fill, same dark label | No layout shift or hidden extra action |
+| Pressed | coral.600 `#CD5836` fill, same dark label | Temporary activation feedback, not committed success |
+| Focus-visible | Default/hover plus sky.300 ring with 2px offset | Visible/unobscured keyboard focus |
+| Secondary default/hover | Raised `#2C2C2C` / `#363636` fill, control border, primary text | Equal readable behavior; no coral fill competition |
+| Tertiary | Underlined sky.300 link when inline, clear action name | No ambiguous link/button semantics |
+| Danger default/hover/pressed | Rose label/boundary (`state.danger`) on raised surface with explicit consequence copy | Reviewed consequence and explicit label; no destructive initial focus, never color-only |
+| Disabled | `#262626` fill, `#3C3C3C` border and `text.disabled` `#96928D` label | Native disabled; reason visible in nearby text, not hover-only |
 | Pending | Preserve width; named progress and busy state | Suppress duplicate activation; financial intent/key unchanged |
 | Committed success | Persistent result context, optional success label | Server-confirmed only; refresh affected reads |
 | Error/conflict | Keep retry/review action beside safe persistent reason | Retry same intent only if permitted; conflict requires review |
 | Permission denied | Remove unauthorized action or disable with safe reason | Backend independently authorizes; no protected detail leakage |
 | Offline/UNKNOWN | “Reconcile submission” with explanatory status | Financial replacement submission blocked until definitive resolution |
 
-Selected/checked state belongs to a toggle button with `aria-pressed`, not every action button. Readonly has no separate button behavior (N/A). Loading is not a disabled explanation of source/policy blockers; keep those causes visibly separate.
+Selected/checked state belongs to a toggle button with `aria-pressed` (e.g., filter period presets) or segmented tabs (`role="tab"` / `aria-selected`), not every action button. Readonly has no separate button behavior (N/A). Loading is not a disabled explanation of source/policy blockers; keep those causes visibly separate.
 
 ## TextFields
 
@@ -54,16 +54,16 @@ Selected state is native text selection, not a faux checked field (N/A as applic
 
 ## Badges
 
-Anatomy: short status label, optional decorative icon, optional relevant numeric quantity. Status meaning is text; color is supplementary. A default badge is noninteractive text, not a focusable element or repeated live announcement.
+Anatomy: short status label, optional decorative icon, optional relevant numeric quantity. Status meaning is text; color is supplementary. Use a pill-radius noninteractive badge (999px) only for exception states (warning, error/overdue, blocked); default or plain metadata status renders as plain text, not a badge. A badge is not a focusable element or repeated live announcement.
 
 | State | Label/semantic treatment |
 | --- | --- |
-| Neutral/default | Primary/secondary text on panel; e.g. “Draft” |
-| Selected scope | Blue label + visible scope; not proof of authority |
+| Neutral/default | Primary/secondary text on raised pill; e.g. “Draft” |
+| Selected scope | Sky/coral-tinted label + visible scope; not proof of authority |
 | Pending/loading | “Pending” or “Refreshing”; source state named |
-| Success | “Confirmed”/“Recorded” only from server result; emerald text |
-| Warning/stale/partial | Explicit “Partial”/“Stale” with coverage details elsewhere; amber text |
-| Error/overdue | Red text + label/icon; “Overdue: [n] days” with due amount/date context |
+| Success | “Confirmed”/“Recorded” only from server result; mint.200 on mint.900 |
+| Warning/stale/partial | Explicit “Partial”/“Stale” with coverage details elsewhere; amber.200 on amber.900 |
+| Error/overdue | rose.200 on rose.900 + label/icon; “Overdue: [n] days” with due amount/date context |
 | Unknown/offline | Explicit unavailable/disconnected label; no zero or green healthy state |
 | Disabled/not-applicable | “Not applicable” only from defined domain applicability, not missing source |
 | Permission denied | Safe access label; no protected quantity |
@@ -76,11 +76,11 @@ Anatomy: named navigation landmark, consistent destination label and optional de
 
 | State | Visual / behavior |
 | --- | --- |
-| Default | Secondary readable label, true destination URL |
-| Hover | Raised background, primary text; no layout shift |
-| Focus-visible | Ring/underline visible within scroll viewport |
+| Default | Secondary `#B3AFAA` readable label on charcoal rail, true destination URL |
+| Hover | `#262626` raised background (`surface.hover`), primary text; no layout shift |
+| Focus-visible | Sky ring visible within scroll viewport |
 | Pressed | Temporary raised/selection feedback; do not claim page load complete |
-| Current/selected | Blue.900 background, blue.200 label and non-color indicator; `aria-current=page` |
+| Current/selected | `#33231E` background, `#FFE1D6` label, `#FF9C7C` icon and non-color indicator; `aria-current=page` |
 | Loading destination | New page loading state; nav remains usable where safe; no hidden duplicate mutation |
 | Disabled/unavailable | Safe explanation; no active link with fake disabled CSS |
 | Permission denied | Omit protected destination or show safe access state; server still guards deep links |

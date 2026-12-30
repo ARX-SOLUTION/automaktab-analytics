@@ -31,6 +31,6 @@ The confirmed product is the platform owner's internal monitoring and platform-b
 
 ## Pointers
 
-- Any product-facing UI change: `docs/ui-ux-requirements.md` (criterion IDs, evidence format) and `docs/design/DS00-overview.md` (dark slate + tech-blue, DM Sans; supersedes the earlier light direction). Cover loading, empty, error, stale/partial data, no-permission, keyboard, narrow screens, duplicate actions, and Back/Forward; the exact candidate needs a Tester PASS before delivery. Never show a committed receipt or invoice close before the server confirms it.
+- Any product-facing UI change: `docs/ui-ux-requirements.md` (criterion IDs, evidence format) and `docs/design/DS00-overview.md` (warm charcoal + coral/sky-blue, DM Sans, manifest `automaktab-dark-2.0`; supersedes earlier slate/tech-blue and light directions). Cover loading, empty, error, stale/partial data, no-permission, keyboard, narrow screens, duplicate actions, and Back/Forward; the exact candidate needs a Tester PASS before delivery. Never show a committed receipt or invoice close before the server confirms it.
 - Implementation, review, or delivery: `docs/engineering-workflow.md` (roles, two independent reviews per task, implementation loop, handoff format) and `docs/agent-skill-map.md#mandatory-role-isolation-and-execution-boundaries`.
 - Scripts: use the exact script names once they exist in `package.json`; a focused test pass does not replace workspace lint, type, integration/E2E, build, migration, and boundary checks.

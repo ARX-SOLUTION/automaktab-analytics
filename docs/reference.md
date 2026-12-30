@@ -1,12 +1,14 @@
 # Analytics Reference Study
 
-Status: source-backed design input, 5 October 2026; no DataFast parity or replicated algorithm claim. Read with [current spec](specs/2026-10-05-analytics-design.md) and [DS00](design/DS00-overview.md). The latest user brief, rather than a reference product's palette or pricing, governs Automaktab.
+Status: source-backed design input, 5 October 2026; updated 27 December 2026 after inspecting the rendered current DataFast site in a local browser. No DataFast parity, copied assets or replicated algorithm claim. Read with [current spec](specs/2026-10-05-analytics-design.md) and [DS00](design/DS00-overview.md). The latest user brief, rather than a reference product's palette or pricing, governs Automaktab.
 
 ## Evidence labels and limits
 
 **Documented:** the public sources below describe capabilities. **Observed by the parent research task:** official homepage screenshot showed light data cards, KPI row, date/site controls, blue traffic line/revenue bars, source ranking and a map. **Not observed:** live demo interactions and loading/empty/error/accessibility states; `/demo` was client-rendered/unreadable to text retrieval and the cloud browser failed before navigation. This local task did not inspect a rendered demo. Design states in DS04/05 are original requirements, not copied observations.
 
-The user chose dark slate/tech-blue; light screenshot colors are not retained. No proprietary code, screenshot asset, branding, financial record or customer example is imported. Similar category capabilities do not establish identical counting, attribution or identity algorithms.
+**Observed on 27 December 2026:** the rendered DataFast site showed a dark warm-neutral charcoal canvas, slightly lighter rounded cards, coral/orange primary buttons with dark labels, a sky-blue chart line with a soft area fill, sky-blue links, pill-shaped tags, bold tight headings, large metric values with muted labels, and a dark navigation rail. Only the visual ease of scanning was used as design input; no DataFast CSS, tokens, brand assets, screenshots, code, customer data or copy were imported into Automaktab.
+
+The user's latest direction (27 December 2026) is the warm charcoal/coral/sky-blue dark palette recorded in DS01; it supersedes the 5 October slate/tech-blue choice and the earlier light screenshot colors. No proprietary code, screenshot asset, branding, financial record or customer example is imported. Similar category capabilities do not establish identical counting, attribution or identity algorithms.
 
 ## Capability-to-product mapping
 
