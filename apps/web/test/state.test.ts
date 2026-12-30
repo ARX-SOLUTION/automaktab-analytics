@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {changeFilter,filtersForRoute,filtersFromUrl,moneyText,tashkentDateTime} from '../src/app/state.js';
+import {changeFilter,filtersForRoute,filtersFromUrl,moneyText,periodPreset,tashkentDateTime} from '../src/app/state.js';
 
 describe('owner dashboard scope',()=>{
  it('uses school totals for finance without changing nonfinancial branch scope',()=>{
@@ -18,5 +18,14 @@ describe('owner dashboard scope',()=>{
  });
  it('defaults receipt time to the same Tashkent business day the form displays',()=>{
   expect(tashkentDateTime(new Date('2026-10-07T22:30:00Z'))).toBe('2026-10-08T03:30');
+ });
+ it('computes quick period presets as Tashkent half-open ranges',()=>{
+  const now=new Date('2026-12-29T18:30:00Z');
+  expect(periodPreset('7d',now)).toEqual({from:'2026-12-23',to:'2026-12-30'});
+  expect(periodPreset('30d',now)).toEqual({from:'2026-11-30',to:'2026-12-30'});
+  expect(periodPreset('current_month',now)).toEqual({from:'2026-12-01',to:'2027-01-01'});
+  expect(periodPreset('previous_month',now)).toEqual({from:'2026-11-01',to:'2026-12-01'});
+  expect(periodPreset('previous_month',new Date('2026-12-31T19:00:00Z'))).toEqual({from:'2026-12-01',to:'2027-01-01'});
+  expect(periodPreset('previous_month',new Date('2025-12-31T19:00:00Z'))).toEqual({from:'2025-12-01',to:'2026-01-01'});
  });
 });

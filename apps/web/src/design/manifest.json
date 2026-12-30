@@ -1,6 +1,6 @@
 {
-  "version": "automaktab-dark-1.0",
-  "approval": "Owner dark-slate / tech-blue design and Uzbek Latin scope, confirmed in task",
+  "version": "automaktab-dark-2.0",
+  "approval": "Owner warm-charcoal / coral / sky-blue redesign (DataFast-inspired, original tokens/assets) and Uzbek Latin scope; supersedes automaktab-dark-1.0 slate/tech-blue direction, 27 December 2026",
   "mode": "operate",
   "sources": [
     "docs/design/DS00-overview.md",
@@ -37,11 +37,11 @@
     "scale": 0
   },
   "sourceHashes": {
-    "docs/design/DS00-overview.md": "724ff0bb7ef7febcf8bbb7be062b7cb0c840c7f7fe53b25b4c5b4ea983ab1f8a",
-    "docs/design/DS01-color.md": "3dee2c1caeb837d9dcc6bdf15782068d9bbf5ccedc603d5324b22f5b1dc2d74a",
-    "docs/design/DS02-typography-writing.md": "fd09250055bc8581140ea329d0b7017b663c64e7b6e573f406a62553f298f95a",
-    "docs/design/DS03-spacing-radius-shadows.md": "366bbc9f36d1dabccff388e3a4439741c5757d8c8823e17722db366d30ada811",
-    "docs/design/DS04-component-anatomy-behavior.md": "83179b3230b66f3058c8cdbaed657d8e62b972de6bb44caa8f0f607d43a9fcf1",
-    "docs/design/DS05-controls-states.md": "b36bd80cb48b4e7fd9451b546a2b829b525fde7787b090761fe95fef454a22ba"
+    "docs/design/DS00-overview.md": "eeb13a4e42daacb9a4a49679143070d720eb3bf6af78769878cd70a06555c638",
+    "docs/design/DS01-color.md": "581cd8603610cff0672b8ca00904a67e795b6550d6c41c7a51821771f2f1b46c",
+    "docs/design/DS02-typography-writing.md": "50af2a44b513eaac1afe181e9cfaeb4f3ff19741c8c320cde3dd41c84e91a6b4",
+    "docs/design/DS03-spacing-radius-shadows.md": "3617065830e5bb6d565bfb290356148870784c7d3a47909513981fc31455fca4",
+    "docs/design/DS04-component-anatomy-behavior.md": "a18f2e4510691ef1cc44678fd7cd0ea3b1d640d06d77e06d078268cbc74f7621",
+    "docs/design/DS05-controls-states.md": "348f589570124bb045a31acc80ea2c450fdf8a4cf2d0eff16b1fbddbd35cf5e5"
   }
 }

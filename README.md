@@ -12,7 +12,7 @@ Local runtime verification passed on 9 October 2026 for the Cloudflare Worker ca
 - First-party collection for the marketing, tenant application, and student learning surfaces, with practice activity segmented separately
 - Individually agreed school contracts: fixed monthly, fixed annual, or monthly active-student pricing
 - Manual records of school payments, partial allocations, outstanding balances, overdue days, and in-app reminders
-- A dark deep-gray/slate interface with tech-blue accents and DM Sans, with clear hierarchy and accessible financial workflows
+- A warm charcoal dark interface with coral primary actions, sky-blue links and chart series, and DM Sans, with clear hierarchy and accessible financial workflows
 - Independent hosting without a core dependency on an external analytics SaaS or session replay service
 
 Platform subscription revenue is what a school pays Automaktab. Student tuition paid to a school is a separate domain and must never be reported as platform revenue. Recording a receipt is bookkeeping; the application does not charge a card, move money, or issue a cash refund.
@@ -42,7 +42,7 @@ These modules are implementation candidates. Passing an individual test does not
 
 ## Approved specification and pending execution plan
 
-Read the [5 October product/architecture specification](docs/specs/2026-10-05-analytics-design.md), [DataFast reference study](docs/reference.md), and [six-part design system](docs/design/DS00-overview.md). The latest dark direction supersedes earlier light requirements. Local application runtime and checks run in Docker; Cloudflare Workers with PostgreSQL through Hyperdrive is the configured hosted target. Wrangler's local smoke check uses the isolated `checks-db` through its local Hyperdrive binding; `/health/ready` verifies the PostgreSQL schema and the Worker serves Vite assets. This does not verify remote Cloudflare resources or production Hyperdrive behavior. Worker resource IDs, production secrets, account setup, and deployment remain separately gated.
+Read the [5 October product/architecture specification](docs/specs/2026-10-05-analytics-design.md), [DataFast reference study](docs/reference.md), and [six-part design system](docs/design/DS00-overview.md). The latest dark direction (27 December 2026: warm charcoal, coral and sky-blue, manifest `automaktab-dark-2.0`) supersedes the earlier slate/tech-blue and light requirements. Local application runtime and checks run in Docker; Cloudflare Workers with PostgreSQL through Hyperdrive is the configured hosted target. Wrangler's local smoke check uses the isolated `checks-db` through its local Hyperdrive binding; `/health/ready` verifies the PostgreSQL schema and the Worker serves Vite assets. This does not verify remote Cloudflare resources or production Hyperdrive behavior. Worker resource IDs, production secrets, account setup, and deployment remain separately gated.
 
 ## First executable milestone
 
