@@ -127,7 +127,7 @@ test.each(['chain','cycle','repaired','revoked','superseded','microseconds','fut
 test('alias validation is invariant to a branch name update within the same business day',async()=>{
  const environment='synthetic' as const,token='synthetic-alias',auth='Bearer '+token;
  const periodStart='2026-09-01',periodEnd='2026-10-01',cutover='2026-08-31T19:00:00Z',now=new Date().toISOString();
- async function fixture(branchTime:string,gap:boolean){
+ async function fixture(branchTime:string,gap:boolean,transient=false){
   const source='crm-'+randomUUID(),companyId=randomUUID(),branch=randomUUID(),a=randomUUID(),b=randomUUID(),c=randomUUID();
   const runtime=createCollectionRuntime(store,{environment,trustedSource:source,trustedToken:token});
   const baseline:SourceRecord[]=[
@@ -138,7 +138,7 @@ test('alias validation is invariant to a branch name update within the same busi
   const records=[...baseline];
   const snapshot=(version:string)=>runtime.collector.acceptSnapshot({schema_version:1,source,environment,cutover_at:cutover,as_of:now,barrier_version:version,snapshot_hash:snapshotHash(records),records,heads:records.map(({aggregate_type,aggregate_id,aggregate_version})=>({aggregate_type,aggregate_id,aggregate_version})),signal_heads:[],baseline_records:baseline,baseline_hash:snapshotHash(baseline)},auth);
   await snapshot('0');
-  const proofId=randomUUID(),aliasStart='2026-09-02T00:00:00Z';
+  const proofId=randomUUID(),aliasStart=transient?'2026-09-10T08:00:00Z':'2026-09-02T00:00:00Z';
   const verify=(effectiveAt:string,id:string)=>runtime.schools.verifyAlias({source,environment,companyId,subjectId:a,canonicalId:b,effectiveAt,proofId:id},auth);
   const change=async(id:string,version:string,effective_at:string,properties:Record<string,unknown>)=>{
    const index=records.findIndex(record=>record.aggregate_id===id);
@@ -153,10 +153,10 @@ test('alias validation is invariant to a branch name update within the same busi
   await change(a,'1',aliasStart,{billing_subject_id:b});
   if(gap){
    await runtime.schools.revokeAlias({source,environment,companyId,proofId,revokedAt:'2026-09-10T10:00:00Z'},auth);
-   await verify('2026-09-10T12:00:00Z',randomUUID());
+   if(!transient)await verify('2026-09-10T12:00:00Z',randomUUID());
   }
-  // Unchanged billing meaning; this is a real, later version of the same source subject.
-  await change(a,'2','2026-09-10T13:00:00Z',{billing_subject_id:b});
+  // A later version retains the billed alias, or resolves a same-day-only alias.
+  await change(a,'2','2026-09-10T13:00:00Z',{billing_subject_id:transient?a:b});
   await change(branch,'1',branchTime,{name:'Synthetic Renamed Branch'});
   await snapshot('1');
   const basis=await store.transaction(tx=>runtime.schools.getBasis(tx,companyId,periodStart,periodEnd,environment));
@@ -173,9 +173,13 @@ test('alias validation is invariant to a branch name update within the same busi
  expect(validEarly).toMatchObject({complete:true,blockers:[],fixedComplete:true,fixedBlockers:[],total:'61000'});
  expect(validEarly.lines.map(({subjectId,days,amountMinor})=>({subjectId,days,amountMinor}))).toEqual([{subjectId:'A',days:1,amountMinor:'1000'},{subjectId:'B',days:30,amountMinor:'30000'},{subjectId:'C',days:30,amountMinor:'30000'}]);
  const gapEarly=await fixture(early,true),gapLate=await fixture(late,true);
- // No assumption about strict intraday vs day-sampled identity policy is needed for this invariant.
+ // A repaired proof gap within a continuous billed alias span remains a blocker.
  // The decision, fixed-plan controls and identical diagnostic charge must agree for cosmetic changes.
- expect(gapEarly).toMatchObject({fixedComplete:true,fixedBlockers:[],total:'61000',lines:validEarly.lines});
- expect(gapLate).toMatchObject({fixedComplete:true,fixedBlockers:[],total:'61000',lines:validEarly.lines});
+ expect(gapEarly).toMatchObject({complete:false,blockers:['ALIAS_NOT_VERIFIED'],fixedComplete:true,fixedBlockers:[],total:'61000',lines:validEarly.lines});
+ expect(gapLate).toMatchObject({complete:false,blockers:['ALIAS_NOT_VERIFIED'],fixedComplete:true,fixedBlockers:[],total:'61000',lines:validEarly.lines});
  expect(gapEarly).toEqual(gapLate);
+ const sameDayEarly=await fixture(early,true,true),sameDayLate=await fixture(late,true,true);
+ expect(sameDayEarly).toEqual(sameDayLate);
+ expect(sameDayEarly).toMatchObject({complete:true,blockers:[],fixedComplete:true,fixedBlockers:[],total:'90000'});
+ expect(sameDayEarly.lines.map(({subjectId,days,amountMinor})=>({subjectId,days,amountMinor}))).toEqual([{subjectId:'A',days:30,amountMinor:'30000'},{subjectId:'B',days:30,amountMinor:'30000'},{subjectId:'C',days:30,amountMinor:'30000'}]);
 });

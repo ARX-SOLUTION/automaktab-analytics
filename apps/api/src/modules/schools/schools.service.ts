@@ -217,30 +217,38 @@ export class SchoolService {
    const studentHistory=groups.get('student:'+subject)??[],branches=[...new Set(studentHistory.map(fact=>String(fact.properties.branch_id)))],relevant=[...studentHistory,...(groups.get('company:'+company)??[]),...branches.flatMap(branch=>groups.get('branch:'+branch)??[])];
    const boundaries=[start,end,...relevant.map(effective).filter(at=>at>start&&at<end)].sort(compare);
    const unique=[...new Set(boundaries)];
-   for(let i=0;i<unique.length-1;i++){
-    const at=unique[i]!,until=unique[i+1]!,student=pick('student',subject,at);if(!student)continue;
-    const school=pick('company',company,at),branchId=String(student.properties.branch_id),branch=pick('branch',branchId,at),a=businessDay(at),b=businessDay(until);if(a>=b)continue;
-    const interval={subjectId:String(student.properties.billing_subject_id??subject),branchId,from:a,to:b,status:String(student.properties.status),deleted:Boolean(student.properties.deleted_at)||!school||Boolean(school.properties.deleted_at)||!branch||Boolean(branch.properties.deleted_at),demo:school?.properties.is_demo===true};
-    result.push(interval);
-    if(!proofs||interval.subjectId===subject||interval.status!=='active'||interval.deleted||interval.demo)continue;
-    // Check every change within [at, until), without splitting or rewriting billable days.
-    const target=interval.subjectId,history=proofs.get(subject)??[];
-    const changes=new Set([at]);
-    for(const fact of groups.get('student:'+target)??[])changes.add(effective(fact));
+   // Alias proof spans follow actual identity/eligibility, not cosmetic fact boundaries.
+   // Keep emitted billing day intervals unchanged and retain the same-day zero rule.
+   let aliasSpan:{target:string;from:bigint;to:bigint}|null=null;
+   const flushAlias=()=>{
+    const span=aliasSpan;aliasSpan=null;
+    if(!proofs||!span||businessDay(span.from)>=businessDay(span.to))return;
+    const history=proofs.get(subject)??[],changes=new Set([span.from]);
+    for(const fact of groups.get('student:'+span.target)??[])changes.add(effective(fact));
     for(const proof of history){
      changes.add(proof.start);
      if(proof.end!==null)changes.add(proof.end);
     }
     for(const time of changes){
-     if(time<at||time>=until)continue;
+     if(time<span.from||time>=span.to)continue;
      const proof=history.find(p=>p.start<=time&&(p.end===null||p.end>time));
-     const canonical=pick('student',target,time);
-     if(proof?.canonical_id!==target||!canonical||(canonical.properties.billing_subject_id??target)!==target){
+     const canonical=pick('student',span.target,time);
+     if(proof?.canonical_id!==span.target||!canonical||(canonical.properties.billing_subject_id??span.target)!==span.target){
       blockers.push('ALIAS_NOT_VERIFIED');
       break;
      }
     }
+   };
+   for(let i=0;i<unique.length-1;i++){
+    const at=unique[i]!,until=unique[i+1]!,student=pick('student',subject,at);if(!student){flushAlias();continue;}
+    const school=pick('company',company,at),branchId=String(student.properties.branch_id),branch=pick('branch',branchId,at),a=businessDay(at),b=businessDay(until);
+    const interval={subjectId:String(student.properties.billing_subject_id??subject),branchId,from:a,to:b,status:String(student.properties.status),deleted:Boolean(student.properties.deleted_at)||!school||Boolean(school.properties.deleted_at)||!branch||Boolean(branch.properties.deleted_at),demo:school?.properties.is_demo===true};
+    if(a<b)result.push(interval);
+    if(!proofs||interval.subjectId===subject||interval.status!=='active'||interval.deleted||interval.demo){flushAlias();continue;}
+    if(aliasSpan&&aliasSpan.target===interval.subjectId&&aliasSpan.to===at)aliasSpan.to=until;
+    else{flushAlias();aliasSpan={target:interval.subjectId,from:at,to:until};}
    }
+   flushAlias();
   }
   return result;
  }
