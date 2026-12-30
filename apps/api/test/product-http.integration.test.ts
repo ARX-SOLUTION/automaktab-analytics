@@ -1,7 +1,11 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {startApi} from '../src/main.js';
 import {randomUUID} from 'node:crypto';
 import {sql} from 'drizzle-orm';
+import {PgDialect} from 'drizzle-orm/pg-core';
+import type {SourceRecord} from '@automaktab/contracts';
+import {ProductStore} from '../src/db/product-store.js';
+import {SchoolService,snapshotHash} from '../src/modules/schools/schools.service.js';
 it('protects owner reads and exposes observed traffic only after cookie login',async()=>{
  const runtime=await startApi({APP_ENV:'synthetic',DATABASE_URL:process.env.DATABASE_URL,PORT:'18309'});
  const base='http://127.0.0.1:18309';try{
@@ -65,5 +69,55 @@ it('discovers and replays a lost financial response after logout without executi
   const replay=await fetch(base+'/api/v1/billing/policy-confirmations',{method:'POST',headers:headers(),body:JSON.stringify(body)});expect(replay.status).toBe(201);expect((await replay.json()).data.revisionId).toBe(original.revisionId);
   expect((await fetch(base+`/api/v1/commands/${key}/acknowledgments`,{method:'POST',headers:headers(),body:'{}'})).status).toBe(201);
   const remaining=(await (await fetch(base+'/api/v1/commands?status=unresolved',{headers:{cookie:user.cookie}})).json()).data;expect(remaining.items.some((item:{key:string})=>item.key===key)).toBe(false);
+ }finally{await runtime.close();}
+});
+
+it('reads billing subjects with one source quality inspection and preserves protected scope and source states',async()=>{
+ const runtime=await startApi({APP_ENV:'synthetic',DATABASE_URL:process.env.DATABASE_URL,PORT:'18312'});
+ const base='http://127.0.0.1:18312/api/v1',source='crm-subjects-'+randomUUID(),company=randomUUID(),other=randomUUID(),branch=randomUUID(),otherBranch=randomUUID(),archived=randomUUID(),oldBranch=randomUUID();
+ const first=company+'-1',second=company+'-2',oldSubject=archived+'-1',cutover='2026-08-31T19:00:00Z',asOf=new Date().toISOString();
+ const schools=runtime.app.get(SchoolService),store=runtime.app.get(ProductStore),db=runtime.application.database.db;
+ // Bind only this isolated Nest instance to a unique synthetic source, leaving seed source crm untouched.
+ schools.options.trustedSource=source;
+ const records:SourceRecord[]=[
+  ...[company,other,archived].map(id=>({aggregate_type:'company' as const,aggregate_id:id,aggregate_version:'0',company_id:id,properties:{name:'Synthetic School',slug:'school-'+id,status:'active',is_demo:false,created_at:cutover,deleted_at:id===archived?cutover:null}})),
+  ...[[branch,company],[otherBranch,other],[oldBranch,archived]].map(([id,owner])=>({aggregate_type:'branch' as const,aggregate_id:id!,aggregate_version:'0',company_id:owner!,properties:{name:'Synthetic Branch',company_id:owner,is_active:id!==oldBranch,created_at:cutover,deleted_at:id===oldBranch?cutover:null}})),
+  ...[[first,company,branch],[second,company,branch],[oldSubject,archived,oldBranch]].map(([id,owner,branchId])=>({aggregate_type:'student' as const,aggregate_id:id!,aggregate_version:'0',company_id:owner!,properties:{company_id:owner,branch_id:branchId,status:id===oldSubject?'dropped':'active',billing_subject_id:id,created_at:cutover,deleted_at:id===oldSubject?cutover:null}}))
+ ];
+ const snapshot={schema_version:1,source,environment:'synthetic',cutover_at:cutover,as_of:asOf,barrier_version:'0',records,heads:records.map(({aggregate_type,aggregate_id,aggregate_version})=>({aggregate_type,aggregate_id,aggregate_version})),signal_heads:[],snapshot_hash:snapshotHash(records),baseline_records:records,baseline_hash:snapshotHash(records)};
+ const path='/schools/'+company+'/billing-subjects',scope='?companyId='+company+'&from=2026-09-01&to=2026-09-02';
+ try{
+  await schools.acceptSnapshot(snapshot,'Bearer '+runtime.application.config.ingestToken);
+  expect((await fetch(base+path+scope)).status).toBe(401);
+  const login=await fetch(base+'/auth/demo-session',{method:'POST',headers:{Origin:'http://127.0.0.1:18517'}});expect(login.status).toBe(200);
+  const cookie=login.headers.get('set-cookie')!.split(';')[0]!,get=(url:string)=>fetch(base+url,{headers:{cookie}});
+  const read=async(url:string)=>{const response=await get(url);expect(response.status).toBe(200);return response.json();};
+  const spy=vi.spyOn(store,'query');let inspections:number;
+  try{
+   const result=await read(path+scope+'&limit=1');
+   expect(result.data).toEqual({items:[{id:first,sourceId:first,branchId:branch,status:'active',eligibleFrom:'2026-09-01',eligibleTo:null}],nextCursor:first});
+   expect(result.meta).toMatchObject({status:'fresh',dataThrough:asOf,coverageFrom:cutover.replace('Z','.000Z'),warnings:[]});
+   const dialect=new PgDialect();inspections=spy.mock.calls.filter(([,query])=>dialect.sqlToQuery(query).sql.includes('SELECT manifest,as_of,cutover_at,content_hash FROM analytics_barriers')).length;
+  }finally{spy.mockRestore();}
+  expect((await read(path+scope+'&branchId='+branch+'&cursor='+first)).data).toEqual({items:[{id:second,sourceId:second,branchId:branch,status:'active',eligibleFrom:'2026-09-01',eligibleTo:null}],nextCursor:null});
+  expect((await read('/schools/'+archived+'/billing-subjects?companyId='+archived+'&from=2026-09-01&to=2026-09-02')).data).toMatchObject({items:[{id:oldSubject,status:'dropped',eligibleTo:'2026-09-01'}]});
+  expect((await get(path+scope+'&environment=production')).status).toBe(403);
+  expect((await get(path+scope+'&branchId='+otherBranch)).status).toBe(400);
+  expect((await get(path+'?companyId='+other)).status).toBe(400);
+  expect((await get(path+scope+'&limit=101')).status).toBe(400);
+  expect((await get('/schools/invalid%20id/billing-subjects')).status).toBe(400);
+  expect((await get('/schools/'+randomUUID()+'/billing-subjects')).status).toBe(404);
+  const unproved=randomUUID();await db.execute(sql`INSERT INTO analytics_schools(id,environment,name,slug,status,is_demo,data_through) VALUES(${unproved},'synthetic','Unproved Synthetic School',${'school-'+unproved},'active',false,now())`);
+  expect((await get('/schools/'+unproved+'/billing-subjects')).status).toBe(404);
+  const old=new Date(Date.now()-3*60000).toISOString();
+  await db.execute(sql`UPDATE analytics_barriers SET as_of=${old}::timestamptz,manifest=${JSON.stringify({...snapshot,as_of:old})}::jsonb WHERE source=${source} AND environment='synthetic'`);
+  expect((await read(path+scope)).meta).toMatchObject({status:'stale',dataThrough:old,warnings:['SOURCE_BARRIER_STALE']});
+  expect((await read(path+'?companyId='+company+'&from=2026-08-30&to=2026-09-02')).meta).toMatchObject({status:'partial',warnings:expect.arrayContaining(['COVERAGE_UNKNOWN','SOURCE_BARRIER_STALE'])});
+  await db.execute(sql`UPDATE analytics_barriers SET manifest='{}'::jsonb WHERE source=${source} AND environment='synthetic'`);
+  expect((await read(path+scope)).meta).toMatchObject({status:'partial',dataThrough:null,warnings:['SOURCE_MANIFEST_INVALID']});
+  await db.execute(sql`DELETE FROM analytics_barriers WHERE source=${source} AND environment='synthetic'`);
+  const missing=await read(path+scope);expect(missing.data.items).toHaveLength(2);expect(missing.meta).toMatchObject({status:'partial',dataThrough:null,warnings:['SOURCE_BARRIER_MISSING']});
+  // The previous detail guard executed an entire redundant inspection before wrap's inspection.
+  expect(inspections).toBe(1);
  }finally{await runtime.close();}
 });
