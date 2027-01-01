@@ -2,7 +2,9 @@ import {afterAll,expect,test} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {createFoundationApplication} from '../src/application/index.js';
 import {createCollectionRuntime} from '../src/modules/collection/worker.js';
-import {snapshotHash} from '../src/modules/schools/schools.service.js';
+import {runWithRequestSourceInspections,snapshotHash} from '../src/modules/schools/schools.service.js';
+import {sql} from 'drizzle-orm';
+import {ProductStore} from '../src/db/product-store.js';
 import type {SourceRecord} from '@automaktab/contracts';
 const app=createFoundationApplication({APP_ENV:'synthetic',DATABASE_URL:process.env.DATABASE_URL});
 const actor={id:'synthetic-founder',environment:'synthetic' as const};
@@ -73,4 +75,36 @@ test('a declared company awaiting projection is incomplete instead of a false mi
  const runtime=await fixture([]),id=randomUUID(),record={...company(id,'Synthetic Awaiting Projection'),aggregate_version:'1'};
  await runtime.collector.acceptSnapshot({schema_version:1,source:runtime.source,environment:'synthetic',cutover_at:cutover,as_of:new Date().toISOString(),barrier_version:'1',snapshot_hash:snapshotHash([record]),records:[record],heads:[{aggregate_type:'company',aggregate_id:id,aggregate_version:'1'}],signal_heads:[],baseline_records:[],baseline_hash:snapshotHash([])},'Bearer '+token);
  expect(await runtime.schools.summary(actor,{companyId:id})).toMatchObject({schools:null,activeStudents:null,status:'partial',warnings:expect.arrayContaining(['SOURCE_HEADS_MISMATCH'])});
+});
+
+test('request source reuse notices a pending source change and stays isolated across requests',async()=>{
+ const companyId=randomUUID(),branchId=randomUUID(),studentId=randomUUID();
+ const records=[company(companyId,'Synthetic Request School'),branch(branchId,companyId),student(studentId,companyId,branchId)];
+ const runtime=await fixture(records);
+ const store=new ProductStore(app.database);
+ const first=await runWithRequestSourceInspections(()=>runtime.schools.qualitySummary(actor));
+ const again=await runWithRequestSourceInspections(()=>runtime.schools.qualitySummary(actor));
+ expect(again).toEqual(first);
+ const eventId=randomUUID();
+ const changed=await runWithRequestSourceInspections(async()=>{
+  const before=await runtime.schools.qualitySummary(actor);
+  await store.database.db.execute(sql`INSERT INTO analytics_inbox(event_id,source,environment,payload,content_hash,trust,state,blocker) VALUES(${eventId},${runtime.source},'synthetic','{}'::jsonb,'synthetic-pending','trusted','pending','SOURCE_PENDING')`);
+  return {before,after:await runtime.schools.qualitySummary(actor)};
+ });
+ expect(changed.before.warnings).not.toEqual(expect.arrayContaining(['SOURCE_PENDING']));
+ expect(changed.after.warnings).toEqual(expect.arrayContaining(['SOURCE_PENDING']));
+ expect(changed.after.status).toBe('partial');
+ const isolated=await Promise.all([
+  runWithRequestSourceInspections(()=>runtime.schools.qualitySummary(actor)),
+  runWithRequestSourceInspections(()=>runtime.schools.qualitySummary(actor)),
+ ]);
+ expect(isolated[0].warnings).toEqual(expect.arrayContaining(['SOURCE_PENDING']));
+ expect(isolated[1]).toEqual(isolated[0]);
+ const recovered=await runWithRequestSourceInspections(async()=>{
+  const pending=await runtime.schools.qualitySummary(actor);
+  await store.database.db.execute(sql`UPDATE analytics_inbox SET state='applied',applied_at=now() WHERE event_id=${eventId}`);
+  return {pending,after:await runtime.schools.qualitySummary(actor)};
+ });
+ expect(recovered.pending.warnings).toEqual(expect.arrayContaining(['SOURCE_PENDING']));
+ expect(recovered.after.warnings).not.toEqual(expect.arrayContaining(['SOURCE_PENDING']));
 });
