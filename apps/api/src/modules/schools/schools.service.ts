@@ -19,7 +19,7 @@ const day=(value:string)=>new Date(Date.parse(value)+5*3600000).toISOString().sl
 export function snapshotHash(records:SourceRecord[]):string{return contentHash([...records].sort((a,b)=>{const x=a.aggregate_type+':'+a.aggregate_id,y=b.aggregate_type+':'+b.aggregate_id;return x<y?-1:x>y?1:0;}));}
 const headsHash=(heads:SourceHead[])=>contentHash([...heads].sort((a,b)=>(a.aggregate_type+':'+a.aggregate_id).localeCompare(b.aggregate_type+':'+b.aggregate_id)));
 
-const requestSourceInspections=new AsyncLocalStorage<Map<string,Promise<SourceState>>>();
+const requestSourceInspections=new AsyncLocalStorage<Map<string,Promise<{fingerprint:string;state:SourceState}>>>();
 export function runWithRequestSourceInspections<T>(work:()=>T):T{return requestSourceInspections.run(new Map(),work);}
 export class SchoolService {
  constructor(readonly store:ProductStore,readonly options:CollectionOptions={environment:'synthetic'}){}
@@ -91,12 +91,29 @@ export class SchoolService {
  }
  private read<T>(work:(tx:ProductExecutor)=>Promise<T>):Promise<T>{return this.store.transaction(async tx=>{await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`);return work(tx);});}
  private page(page:{limit?:number;cursor?:string}):number{const limit=page.limit??100;if(!Number.isInteger(limit)||limit<1||limit>100)throw new Error('INVALID_REQUEST');if(page.cursor)identifier(page.cursor);return limit;}
+ private async sourceFingerprint(tx:ProductExecutor,actor:Actor,source:string):Promise<string>{
+  const [row]=await this.store.query(tx,sql`SELECT
+   (SELECT xmin::text||':'||version::text||':'||content_hash||':'||as_of::text||':'||cutover_at::text FROM analytics_barriers WHERE source=${source} AND environment=${actor.environment} ORDER BY version DESC LIMIT 1) AS barrier,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_heads WHERE source=${source} AND environment=${actor.environment}) AS heads,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_fact_versions WHERE source=${source} AND environment=${actor.environment}) AS facts,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_inbox WHERE environment=${actor.environment} AND source=${source} AND trust='trusted' AND state<>'applied') AS pending,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_subject_aliases WHERE source=${source} AND environment=${actor.environment}) AS aliases`);
+  return [row?.barrier??'',row?.heads??'',row?.facts??'',row?.pending??'',row?.aliases??''].join('|');
+ }
  private async inspectSource(tx:ProductExecutor,actor:Actor):Promise<SourceState>{
   const source=this.options.trustedSource??'crm',requestCache=requestSourceInspections.getStore(),cacheKey=source+':'+actor.environment,pending=requestCache?.get(cacheKey);
-  if(pending)return pending;
-  const inspection=this.inspectSourceNow(tx,actor,source);
+  if(pending){
+   try{
+    const cached=await pending;
+    if(cached.fingerprint===await this.sourceFingerprint(tx,actor,source))return cached.state;
+   }catch{requestCache?.delete(cacheKey);}
+  }
+  const inspection=(async()=>{
+   const fingerprint=await this.sourceFingerprint(tx,actor,source);
+   return {fingerprint,state:await this.inspectSourceNow(tx,actor,source)};
+  })();
   requestCache?.set(cacheKey,inspection);
-  try{return await inspection;}catch(error){requestCache?.delete(cacheKey);throw error;}
+  try{return (await inspection).state;}catch(error){requestCache?.delete(cacheKey);throw error;}
  }
  private async inspectSourceNow(tx:ProductExecutor,actor:Actor,source:string):Promise<SourceState>{
   const state:SourceState={manifest:null,records:new Map(),companies:new Set(),global:new Set(),warnings:new Map(),dataThrough:null,coverageFrom:null};
