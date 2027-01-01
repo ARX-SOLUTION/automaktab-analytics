@@ -86,11 +86,12 @@ test('request source reuse notices a pending source change and stays isolated ac
  const again=await runWithRequestSourceInspections(()=>runtime.schools.qualitySummary(actor));
  expect(again).toEqual(first);
  const eventId=randomUUID();
- await store.database.db.execute(sql`INSERT INTO analytics_inbox(event_id,source,environment,payload,content_hash,trust,state,blocker) VALUES(${eventId},${runtime.source},'synthetic','{}'::jsonb,'synthetic-pending','trusted','pending','SOURCE_PENDING')`);
  const changed=await runWithRequestSourceInspections(async()=>{
   const before=await runtime.schools.qualitySummary(actor);
+  await store.database.db.execute(sql`INSERT INTO analytics_inbox(event_id,source,environment,payload,content_hash,trust,state,blocker) VALUES(${eventId},${runtime.source},'synthetic','{}'::jsonb,'synthetic-pending','trusted','pending','SOURCE_PENDING')`);
   return {before,after:await runtime.schools.qualitySummary(actor)};
  });
+ expect(changed.before.warnings).not.toEqual(expect.arrayContaining(['SOURCE_PENDING']));
  expect(changed.after.warnings).toEqual(expect.arrayContaining(['SOURCE_PENDING']));
  expect(changed.after.status).toBe('partial');
  const isolated=await Promise.all([

@@ -94,10 +94,10 @@ export class SchoolService {
  private async sourceFingerprint(tx:ProductExecutor,actor:Actor,source:string):Promise<string>{
   const [row]=await this.store.query(tx,sql`SELECT
    (SELECT xmin::text||':'||version::text||':'||content_hash||':'||as_of::text||':'||cutover_at::text FROM analytics_barriers WHERE source=${source} AND environment=${actor.environment} ORDER BY version DESC LIMIT 1) AS barrier,
-   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_heads WHERE source=${source} AND environment=${actor.environment}) AS heads,
-   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_fact_versions WHERE source=${source} AND environment=${actor.environment}) AS facts,
-   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_inbox WHERE environment=${actor.environment} AND source=${source} AND trust='trusted' AND state<>'applied') AS pending,
-   (SELECT count(*)::text||':'||coalesce(max(xmin::text),'') FROM analytics_subject_aliases WHERE source=${source} AND environment=${actor.environment}) AS aliases`);
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text::bigint)::text,'') FROM analytics_heads WHERE source=${source} AND environment=${actor.environment}) AS heads,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text::bigint)::text,'') FROM analytics_fact_versions WHERE source=${source} AND environment=${actor.environment}) AS facts,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text::bigint)::text,'') FROM analytics_inbox WHERE environment=${actor.environment} AND source=${source} AND trust='trusted' AND state<>'applied') AS pending,
+   (SELECT count(*)::text||':'||coalesce(max(xmin::text::bigint)::text,'') FROM analytics_subject_aliases WHERE source=${source} AND environment=${actor.environment}) AS aliases`);
   return [row?.barrier??'',row?.heads??'',row?.facts??'',row?.pending??'',row?.aliases??''].join('|');
  }
  private async inspectSource(tx:ProductExecutor,actor:Actor):Promise<SourceState>{
