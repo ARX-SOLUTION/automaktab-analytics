@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomUUID} from 'node:crypto';
 import {sql} from 'drizzle-orm';
 import {businessDate,exactKeys,identifier,instant,integerMoney,object,parseEventEnvelope,type Environment,type SourceRecord} from '@automaktab/contracts';
@@ -18,6 +19,8 @@ const day=(value:string)=>new Date(Date.parse(value)+5*3600000).toISOString().sl
 export function snapshotHash(records:SourceRecord[]):string{return contentHash([...records].sort((a,b)=>{const x=a.aggregate_type+':'+a.aggregate_id,y=b.aggregate_type+':'+b.aggregate_id;return x<y?-1:x>y?1:0;}));}
 const headsHash=(heads:SourceHead[])=>contentHash([...heads].sort((a,b)=>(a.aggregate_type+':'+a.aggregate_id).localeCompare(b.aggregate_type+':'+b.aggregate_id)));
 
+const requestSourceInspections=new AsyncLocalStorage<Map<string,Promise<SourceState>>>();
+export function runWithRequestSourceInspections<T>(work:()=>T):T{return requestSourceInspections.run(new Map(),work);}
 export class SchoolService {
  constructor(readonly store:ProductStore,readonly options:CollectionOptions={environment:'synthetic'}){}
  async acceptSnapshot(input:unknown,authorization?:string){
@@ -89,7 +92,14 @@ export class SchoolService {
  private read<T>(work:(tx:ProductExecutor)=>Promise<T>):Promise<T>{return this.store.transaction(async tx=>{await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`);return work(tx);});}
  private page(page:{limit?:number;cursor?:string}):number{const limit=page.limit??100;if(!Number.isInteger(limit)||limit<1||limit>100)throw new Error('INVALID_REQUEST');if(page.cursor)identifier(page.cursor);return limit;}
  private async inspectSource(tx:ProductExecutor,actor:Actor):Promise<SourceState>{
-  const source=this.options.trustedSource??'crm',state:SourceState={manifest:null,records:new Map(),companies:new Set(),global:new Set(),warnings:new Map(),dataThrough:null,coverageFrom:null};
+  const source=this.options.trustedSource??'crm',requestCache=requestSourceInspections.getStore(),cacheKey=source+':'+actor.environment,pending=requestCache?.get(cacheKey);
+  if(pending)return pending;
+  const inspection=this.inspectSourceNow(tx,actor,source);
+  requestCache?.set(cacheKey,inspection);
+  try{return await inspection;}catch(error){requestCache?.delete(cacheKey);throw error;}
+ }
+ private async inspectSourceNow(tx:ProductExecutor,actor:Actor,source:string):Promise<SourceState>{
+  const state:SourceState={manifest:null,records:new Map(),companies:new Set(),global:new Set(),warnings:new Map(),dataThrough:null,coverageFrom:null};
   const warn=(company:string|null,code:string)=>{if(!company){state.global.add(code);return;}const warnings=state.warnings.get(company)??new Set<string>();warnings.add(code);state.warnings.set(company,warnings);};
   const [barrier]=await this.store.query(tx,sql`SELECT manifest,as_of,cutover_at,content_hash FROM analytics_barriers WHERE source=${source} AND environment=${actor.environment} ORDER BY version DESC LIMIT 1`);
   if(!barrier){state.global.add('SOURCE_BARRIER_MISSING');return state;}
